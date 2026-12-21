@@ -1,0 +1,62 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "dilution-audit"
+description = "Policy-agnostic audit harness for satellite collision-avoidance decision policies under covariance miscalibration, stratified by probability-dilution regime."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Rayyan Asim" }]
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.11",
+]
+dynamic = ["version"]
+keywords = ["conjunction assessment", "collision avoidance", "probability of collision", "probability dilution", "covariance realism", "space situational awareness"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Astronomy",
+    "Typing :: Typed",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "pytest-cov>=5", "hypothesis>=6.100"]
+dev = ["dilution-audit[test]", "ruff>=0.6", "mypy>=1.11"]
+
+[project.urls]
+Repository = "https://github.com/mrayanasim09/dilution-audit"
+Issues = "https://github.com/mrayanasim09/dilution-audit/issues"
+
+[tool.hatch.version]
+path = "src/dilution_audit/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/dilution_audit"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "slow: long-running tests, excluded from CI by default (-m 'not slow')",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["sandbox"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "NPY", "RUF"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["src"]

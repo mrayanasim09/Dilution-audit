@@ -1,0 +1,14 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "dilution-audit: auditing collision-avoidance decision policies under covariance miscalibration"
+authors:
+  - family-names: Asim
+    given-names: Rayyan
+version: 0.0.1.dev0
+license: MIT
+repository-code: "https://github.com/mrayanasim09/dilution-audit"
+keywords:
+  - conjunction assessment
+  - collision avoidance
+  - probability dilution
+  - covariance realism
