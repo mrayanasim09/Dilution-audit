@@ -1,0 +1,70 @@
+# dilution-audit
+
+**Stress-test satellite collision-avoidance decision policies against covariance miscalibration, split by probability-dilution regime.**
+
+> Status: pre-alpha (Phase 0). No results yet. The study design is pre-registered in [`prereg/HYPOTHESES.md`](prereg/HYPOTHESES.md) before any experiments are run. Progress against the validation gates is tracked in [`ROADMAP.md`](ROADMAP.md).
+
+## The question
+
+Operators decide whether to wait or to maneuver from the probability of collision (Pc), which is computed from tracking covariances. Recent work shows that adaptive, MDP-based policies can save propellant compared with fixed cutoff rules:
+
+- Kuhl et al., arXiv:2501.02667
+- Ferrara et al., arXiv:2508.05876
+
+Those policies, however, trust the covariance they are given. When the uncertainty is large, Pc is *diluted*: it shrinks because the data are poor, not because the encounter is safe. Hejduk, Snow and Newman (2019) analyse this case.
+
+This project asks:
+
+> When the covariance is wrong, where does an adaptive policy's fuel advantage hold, where does it vanish, and where does it reverse? And how does that depend on the dilution regime?
+
+## What the package will do
+
+`dilution-audit` is a policy-agnostic audit harness. You plug in any wait-or-maneuver policy, such as a threshold rule, an MDP or an RL agent. The harness then:
+
+- applies controlled covariance miscalibration (scale, bias, directional),
+- keeps **observed** and **true** quantities separate (policies see only observed values, and scoring uses only true ones),
+- stratifies results by a signed dilution coordinate,
+- produces a **boundary map** of where the policy's advantage holds, with simultaneous confidence bands.
+
+Planned interface (not final):
+
+```python
+from dilution_audit import Policy, audit
+
+
+class MyPolicy(Policy):
+    def decide(self, obs): ...
+
+
+report = audit(
+    MyPolicy(), scenarios="synthetic:v1", miscalibration=["scale:0.5..2.0"], seeds=range(5)
+)
+report.boundary_map("scale")
+```
+
+## How correctness is checked
+
+Results are not produced until every validation gate passes. The gates are:
+
+- reproducing NASA CARA's public 2D Pc test cases,
+- agreeing with independent Pc implementations,
+- Monte Carlo vs analytic Pc agreeing within 3 standard errors,
+- a hand-traced toy MDP,
+- replicating a published baseline,
+- one-command regeneration of every figure.
+
+See [`ROADMAP.md`](ROADMAP.md).
+
+## Development
+
+```bash
+python -m pip install -e ".[dev]"
+pytest -m "not slow"      # fast tests (what CI runs)
+ruff check . && mypy      # lint and type-check
+```
+
+`sandbox/` holds early two-body propagation exercises. It is not part of the package.
+
+## License
+
+MIT. See [`LICENSE`](LICENSE).
