@@ -1,4 +1,4 @@
-# dilution-audit
+# Dilution-audit
 
 **Stress-test satellite collision-avoidance decision policies against covariance miscalibration, split by probability-dilution regime.**
 
