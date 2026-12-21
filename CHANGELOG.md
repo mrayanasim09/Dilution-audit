@@ -12,3 +12,9 @@ All notable changes to this project are documented here. The format follows
 - Pre-registration: baseline grid, ρ, δ, precision targets, rare-event sampling and the second generator are now specified.
 - Package skeleton (`src/dilution_audit`), CI (Python 3.11–3.13, Linux and macOS), lint and type checks.
 - Pre-registration draft (`prereg/HYPOTHESES.md`), roadmap with validation gates, decision records.
+
+### Fixed
+- Pc could come out at half its true value when sigma was below about 2e-4 of the hard-body radius, the range that clipped covariances fall in.
+- A clipped covariance could stay non-positive definite after rounding and raise an error (found with NASA CARA's `testNonPositiveDefinite` case, now part of G1).
+- An exact direct hit returned NaN; it now returns a finite Pc. Zero relative velocity now raises `ValueError`.
+- G2 now also checks maximum Pc against keepout-ca.

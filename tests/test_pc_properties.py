@@ -6,10 +6,13 @@ import numpy as np
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from scipy.special import ndtr
 
 from dilution_audit.pc import (
     dilution_coordinate,
     max_pc_over_scale,
+    pc2d,
+    pc_2d_plane,
     pc_circle,
     pc_monte_carlo,
 )
@@ -83,6 +86,30 @@ def test_small_hbr_limit_matches_closed_form() -> None:
     d2 = float(m @ np.linalg.solve(c, m))
     approx = r**2 / (2 * np.sqrt(np.linalg.det(c))) * np.exp(-d2 / 2)
     assert pc_circle(m, c, r) == pytest.approx(approx, rel=1e-4)
+
+
+@pytest.mark.parametrize("shape", ["circle", "square"])
+@pytest.mark.parametrize("mx", [-19.0, -6.0, 0.0, 6.0, 15.0, 19.0])
+def test_clipped_covariance_keeps_all_of_the_probability(shape: str, mx: float) -> None:
+    # Clipping leaves sigma_x = 1e-4 HBR, so x is effectively fixed at mx and Pc is a 1D normal.
+    hbr, my, sy = 20.0, 8.0, 10.0
+    half = np.sqrt(hbr**2 - mx**2) if shape == "circle" else hbr
+    exact = ndtr((half - my) / sy) - ndtr((-half - my) / sy)
+    pc = pc_2d_plane(np.array([mx, my]), np.diag([-1e-6, sy**2]), hbr, shape)
+    assert pc == pytest.approx(exact, rel=1e-4)
+
+
+def test_direct_hit_has_a_finite_pc() -> None:
+    r, cov, hbr = np.array([7000.0, 0.0, 0.0]), np.eye(3) * 0.01**2, 0.02
+    pc = pc2d(r, np.array([0, 7.5, 0]), cov, r, np.array([0, 0, 7.5]), cov, hbr)
+    # Combined sigma^2 = 2 * 0.01^2 in every direction: Pc = 1 - exp(-HBR^2 / (2 sigma^2)).
+    assert pc == pytest.approx(1 - np.exp(-(hbr**2) / (4 * 0.01**2)), rel=1e-9)
+
+
+def test_zero_relative_velocity_raises() -> None:
+    r, v, cov = np.array([7000.0, 0.0, 0.0]), np.array([0.0, 7.5, 0.0]), np.eye(3)
+    with pytest.raises(ValueError, match="relative velocity"):
+        pc2d(r, v, cov, r + 0.1, v, cov, 0.02)
 
 
 # ---------------------------------------------------------------- max Pc and dilution

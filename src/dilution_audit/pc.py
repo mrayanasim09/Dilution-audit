@@ -6,7 +6,8 @@ Conventions follow NASA CARA's ``Pc2D_Foster`` (CARA_Analysis_Tools):
 * relative position ``r = r1 - r2`` and velocity ``v = v1 - v2``;
 * encounter frame ``y = v/|v|``, ``z = (r x v)/|r x v|``, ``x = y x z``;
 * the combined 3x3 position covariance is projected onto the (x, z) plane;
-* eigenvalues of the projected covariance below ``(1e-4 * HBR)^2`` are clipped.
+* eigenvalues of the projected covariance below ``(1e-4 * HBR)^2`` are clipped
+  (or below ``1e-14`` of the largest one, which double precision cannot represent).
 
 Units are whatever the caller uses (all inputs must be consistent).
 
@@ -45,13 +46,19 @@ def encounter_plane(
 
     Returns the miss vector ``(x, z)`` and the 2x2 combined position covariance in
     the plane. ``cov1`` and ``cov2`` may be 3x3 or 6x6 (only the position block is used).
+    Raises ``ValueError`` for zero relative velocity, where the plane is undefined.
     """
     r = np.asarray(r1, dtype=float) - np.asarray(r2, dtype=float)
     v = np.asarray(v1, dtype=float) - np.asarray(v2, dtype=float)
     c = np.asarray(cov1, dtype=float)[:3, :3] + np.asarray(cov2, dtype=float)[:3, :3]
 
+    speed = np.linalg.norm(v)
+    if speed == 0.0:
+        raise ValueError("2D Pc is undefined for zero relative velocity")
     h = np.cross(r, v)
-    y_hat = v / np.linalg.norm(v)
+    if not h.any():  # direct hit: any in-plane axes will do
+        h = np.cross(np.eye(3)[np.argmin(np.abs(v))], v)
+    y_hat = v / speed
     z_hat = h / np.linalg.norm(h)
     x_hat = np.cross(y_hat, z_hat)
     proj = np.vstack([x_hat, z_hat])  # 2x3
@@ -64,11 +71,13 @@ def encounter_plane(
 def remediate_covariance(cov2d: ArrayLike, hbr: float) -> tuple[FloatArray, bool]:
     """Clip eigenvalues below ``(1e-4 * hbr)**2`` (CARA's remediation).
 
+    The floor is never below ``1e-14`` of the largest eigenvalue: a smaller one is
+    lost to rounding when the matrix is rebuilt, leaving it non-positive definite.
     Returns the remediated matrix and whether any eigenvalue was clipped.
     """
     c = np.asarray(cov2d, dtype=float)
     vals, vecs = np.linalg.eigh(c)
-    floor = (1e-4 * hbr) ** 2
+    floor = max((1e-4 * hbr) ** 2, 1e-14 * vals[-1])
     clipped = bool(np.any(vals < floor))
     if clipped:
         vals = np.maximum(vals, floor)
@@ -84,6 +93,15 @@ def _interval_prob(lo: float, hi: float) -> float:
     if lo > 0.0:
         return float(special.ndtr(-lo) - special.ndtr(-hi))
     return float(special.ndtr(hi) - special.ndtr(lo))
+
+
+def _spike_points(mean: float, sigma: float, half_width: float) -> list[float] | None:
+    """Break points around a Gaussian that may be far narrower than the interval.
+
+    Without them ``quad`` can sample only where the density underflows to zero.
+    """
+    points = [mean + k * sigma for k in (-8.0, -1.0, 0.0, 1.0, 8.0)]
+    return [p for p in points if abs(p) < half_width] or None
 
 
 def pc_circle(miss: ArrayLike, cov2d: ArrayLike, hbr: float) -> float:
@@ -104,7 +122,8 @@ def pc_circle(miss: ArrayLike, cov2d: ArrayLike, hbr: float) -> float:
         dens = np.exp(-0.5 * zx * zx) / (sx * _SQRT_2PI)
         return float(dens * _interval_prob((-h - my) / sy, (h - my) / sy) * h)
 
-    points = [float(np.arcsin(mx / hbr))] if abs(mx) < hbr else None
+    spike = _spike_points(mx, sx, hbr)
+    points = np.arcsin(np.array(spike) / hbr) if spike else None
     val, _ = integrate.quad(
         integrand, -np.pi / 2, np.pi / 2, points=points, epsabs=0.0, epsrel=1e-10, limit=400
     )
@@ -126,7 +145,7 @@ def pc_square(miss: ArrayLike, cov2d: ArrayLike, half_width: float) -> float:
         mu = my + sxy / sxx * (x - mx)
         return float(dens * _interval_prob((-a - mu) / s_cond, (a - mu) / s_cond))
 
-    points = [float(mx)] if abs(mx) < a else None
+    points = _spike_points(mx, sx, a)
     val, _ = integrate.quad(integrand, -a, a, points=points, epsabs=0.0, epsrel=1e-10, limit=400)
     return float(min(max(val, 0.0), 1.0))
 
@@ -154,8 +173,6 @@ def pc2d(
     shape: Shape = "circle",
 ) -> float:
     """2D Pc from the states and covariances of both objects at TCA (CARA conventions)."""
-    if shape not in ("circle", "square", "square_equal_area"):
-        raise ValueError(f"unknown hard-body shape {shape!r}")
     miss, c = encounter_plane(r1, v1, cov1, r2, v2, cov2)
     return pc_2d_plane(miss, c, hbr, shape)
 

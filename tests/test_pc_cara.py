@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from dilution_audit.pc import pc2d
+from dilution_audit.pc import encounter_plane, pc2d, remediate_covariance
 
 FIXTURE = json.loads((Path(__file__).parent / "data" / "cara_pc2d_cases.json").read_text())
 RTOL = FIXTURE["relative_tolerance"]
@@ -44,6 +44,14 @@ def test_omitron_case(shape: str) -> None:
         shape=shape,
     )
     assert pc == pytest.approx(c["expected_pc"][shape], rel=RTOL)
+
+
+def test_non_positive_definite_case_is_remediated() -> None:
+    c = FIXTURE["non_pd"]
+    args = [np.array(c[k]) for k in ("r1", "v1", "cov1", "r2", "v2", "cov2")]
+    _, clipped = remediate_covariance(encounter_plane(*args)[1], c["hbr"])
+    assert clipped
+    assert pc2d(*args, hbr=c["hbr"]) == pytest.approx(c["expected_pc"], abs=c["absolute_tolerance"])
 
 
 def test_invalid_shape_raises() -> None:

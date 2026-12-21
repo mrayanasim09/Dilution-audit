@@ -6,9 +6,10 @@ Source: https://github.com/nasa/CARA_Analysis_Tools
     (1-based rows: R1 row 5, V1 row 9, P1 rows 13-18, R2 row 23, V2 row 27, P2 rows 31-36)
   - Expected 2D Pc and HBR from
     DistributedMatlab/ProbabilityOfCollision/UnitTests/Pc2D_Foster_UnitTest.m
+  - Non-positive-definite case: DataFiles/SampleCDMs/OmitronTestCase_Test07_NonPDCovariance.cdm
 
 Usage (requires `xlrd`, not a package dependency):
-    python scripts/build_cara_fixtures.py <dir with the .xls files> tests/data/cara_pc2d_cases.json
+    python scripts/build_cara_fixtures.py <dir with .xls and .cdm files> <out.json>
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import json
 import sys
 from pathlib import Path
 
+import numpy as np
 import xlrd
 
 # From Pc2D_Foster_UnitTest.m (AlfanoHBR, AlfanoExpSolution), cases 1-11, RelTol 1e-3.
@@ -52,6 +54,33 @@ def read_case(path: Path) -> dict[str, list[float] | list[list[float]]]:
     }
 
 
+def read_cdm(path: Path) -> dict[str, list[float] | list[list[float]]]:
+    """Positions, velocities (m, m/s) and inertial position covariances (m^2) from a CDM."""
+    objects: list[dict[str, str]] = []
+    for line in path.read_text().splitlines():
+        key, _, value = line.partition("=")
+        if key.strip() == "OBJECT":
+            objects.append({})
+        if objects and value:
+            objects[-1][key.strip()] = value.split("[")[0].strip()
+    case: dict[str, list[float] | list[list[float]]] = {}
+    for i, obj in enumerate(objects, start=1):
+        r = np.array([float(obj[k]) for k in ("X", "Y", "Z")]) * 1e3
+        v = np.array([float(obj[k]) for k in ("X_DOT", "Y_DOT", "Z_DOT")]) * 1e3
+        rr, rt, tt, rn, tn, nn = (
+            float(obj[k]) for k in ("CR_R", "CT_R", "CT_T", "CN_R", "CN_T", "CN_N")
+        )
+        rtn = np.array([[rr, rt, rn], [rt, tt, tn], [rn, tn, nn]])
+        r_hat, n_hat = r / np.linalg.norm(r), np.cross(r, v) / np.linalg.norm(np.cross(r, v))
+        axes = np.vstack([r_hat, np.cross(n_hat, r_hat), n_hat])
+        case |= {
+            f"r{i}": r.tolist(),
+            f"v{i}": v.tolist(),
+            f"cov{i}": (axes.T @ rtn @ axes).tolist(),
+        }
+    return case
+
+
 def main(src_dir: str, out_path: str) -> None:
     cases = []
     for i, (hbr, pc) in enumerate(zip(ALFANO_HBR, ALFANO_EXPECTED_PC, strict=True), start=1):
@@ -83,12 +112,23 @@ def main(src_dir: str, out_path: str) -> None:
         },
     }
 
+    # testNonPositiveDefinite in Pc2D_Foster_UnitTest.m: HBR 20 m, expected Pc 0 (AbsTol 1e-10).
+    non_pd = {
+        "name": "omitron_test07_non_pd",
+        "hbr": 20,
+        "expected_pc": 0.0,
+        "absolute_tolerance": 1e-10,
+        **read_cdm(Path(src_dir) / "OmitronTestCase_Test07_NonPDCovariance.cdm"),
+    }
+
     fixture = {
         "source": "https://github.com/nasa/CARA_Analysis_Tools (NASA Open Source Agreement); "
-        "Pc2D_Foster_UnitTest.m and DataFiles/AlfanoInputData/Alfano_2009_Test_Cases",
+        "Pc2D_Foster_UnitTest.m, DataFiles/AlfanoInputData/Alfano_2009_Test_Cases and "
+        "DataFiles/SampleCDMs/OmitronTestCase_Test07_NonPDCovariance.cdm",
         "relative_tolerance": 1e-3,
         "alfano_units": "m, m/s, m^2 (HBR in m)",
         "omitron": omitron,
+        "non_pd": non_pd,
         "alfano": cases,
     }
     Path(out_path).parent.mkdir(parents=True, exist_ok=True)

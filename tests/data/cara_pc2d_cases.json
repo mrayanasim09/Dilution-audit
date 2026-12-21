@@ -1,5 +1,5 @@
 {
- "source": "https://github.com/nasa/CARA_Analysis_Tools (NASA Open Source Agreement); Pc2D_Foster_UnitTest.m and DataFiles/AlfanoInputData/Alfano_2009_Test_Cases",
+ "source": "https://github.com/nasa/CARA_Analysis_Tools (NASA Open Source Agreement); Pc2D_Foster_UnitTest.m, DataFiles/AlfanoInputData/Alfano_2009_Test_Cases and DataFiles/SampleCDMs/OmitronTestCase_Test07_NonPDCovariance.cdm",
  "relative_tolerance": 0.001,
  "alfano_units": "m, m/s, m^2 (HBR in m)",
  "omitron": {
@@ -64,6 +64,66 @@
    "square": 3.44534649703584e-05,
    "square_equal_area": 2.70601573490111e-05
   }
+ },
+ "non_pd": {
+  "name": "omitron_test07_non_pd",
+  "hbr": 20,
+  "expected_pc": 0.0,
+  "absolute_tolerance": 1e-10,
+  "r1": [
+   1744639.7489999998,
+   -6818161.473,
+   593731.644
+  ],
+  "v1": [
+   9504.548462,
+   1443.037154,
+   1513.6671880000001
+  ],
+  "cov1": [
+   [
+    70415.9166760985,
+    11798.42482395406,
+    11428.519955634061
+   ],
+   [
+    11798.424823954056,
+    2345.4168290790044,
+    1922.3426933711637
+   ],
+   [
+    11428.51995563406,
+    1922.3426933711637,
+    1872.0037470113111
+   ]
+  ],
+  "r2": [
+   1782219.0350000001,
+   -6785134.706,
+   597943.7309999999
+  ],
+  "v2": [
+   7779.312633,
+   4069.4884509999997,
+   -3685.938511
+  ],
+  "cov2": [
+   [
+    3591601609818.2437,
+    1791395273538.775,
+    -1685448518043.9497
+   ],
+   [
+    1791395273538.775,
+    893500267996.3346,
+    -840656853537.7491
+   ],
+   [
+    -1685448518043.9497,
+    -840656853537.7493,
+    790938700384.2882
+   ]
+  ]
  },
  "alfano": [
   {

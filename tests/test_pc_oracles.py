@@ -80,7 +80,7 @@ def test_max_pc_matches_pyrmathconjunction_small_radius(plane: tuple[float, ...]
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c["name"])
-def test_pc_matches_keepout(case: dict) -> None:
+def test_pc_and_max_pc_match_keepout(case: dict) -> None:
     keepout = pytest.importorskip("keepout")
     from astropy.time import Time
 
@@ -96,5 +96,9 @@ def test_pc_matches_keepout(case: dict) -> None:
 
     conj = keepout.Conjunction(obj("1", r1, v1, c1), obj("2", r2, v2, c2), case["hbr"])
     ref = keepout.compute_pc(conj, method="foster").value
+    ref_max = keepout.compute_pc(conj, method="dilution")
     miss, cov = encounter_plane(r1, v1, c1, r2, v2, c2)
     assert pc_2d_plane(miss, cov, case["hbr"]) == pytest.approx(ref, rel=1e-5)
+    alpha, pc_max = max_pc_over_scale(miss, cov, case["hbr"])
+    assert pc_max == pytest.approx(ref_max.value, rel=1e-6)
+    assert alpha == pytest.approx(ref_max.details["scale_factor"], rel=1e-3)
