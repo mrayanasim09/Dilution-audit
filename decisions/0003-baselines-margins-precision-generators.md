@@ -1,6 +1,6 @@
 # 0003: Baseline grid, ρ, δ, precision target, second generator
 
-Date: 2026-12-22 · Status: proposed, pending final sign-off in `prereg/HYPOTHESES.md`
+Date: 2026-12-22 · Status: accepted, amended by [0004](0004-design-revisions.md)
 
 | Item | Choice | Evidence / reason | Rejected alternative |
 |---|---|---|---|

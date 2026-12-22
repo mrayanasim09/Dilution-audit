@@ -1,6 +1,6 @@
 # 0002: Primary estimand, risk metric, multiplicity, H3 generator
 
-Date: 2026-12-22 · Status: proposed, pending final sign-off in `prereg/HYPOTHESES.md`
+Date: 2026-12-22 · Status: accepted, amended by [0004](0004-design-revisions.md)
 
 - **Advantage:** fuel saving at matched risk, judged with a risk non-inferiority margin under miscalibration. The best baseline is selected under calibrated conditions only. The Pareto-frontier gap and an oracle per-cell baseline are pre-specified secondary analyses.
   - *Why:* a policy can look cheaper just by accepting more risk. Matching risk at tuning time and bounding the added risk at evaluation time closes that loophole.
