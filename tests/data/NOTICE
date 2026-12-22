@@ -1,0 +1,27 @@
+The NASA-derived test data in this repository is NOT covered by the MIT license.
+
+What it covers
+  tests/data/cara_pc2d_cases.json
+  the hard-body radii and expected Pc values embedded in scripts/build_cara_fixtures.py
+
+Source
+  NASA CARA_Analysis_Tools, https://github.com/nasa/CARA_Analysis_Tools
+    DataFiles/AlfanoInputData/Alfano_2009_Test_Cases/
+    DataFiles/SampleCDMs/OmitronTestCase_Test07_NonPDCovariance.cdm
+    DistributedMatlab/ProbabilityOfCollision/UnitTests/Pc2D_Foster_UnitTest.m
+  The Alfano cases come from S. Alfano, "Satellite Conjunction Monte Carlo Analysis",
+  AAS 09-233, 2009.
+
+License
+  NASA Open Source Agreement v1.3. The full text is in NOSA_GSC-19374-1.txt, converted
+  from the PDF in the source repository. That repository contains several agreements and
+  does not say which file falls under which; GSC-19374-1 was chosen by its title.
+
+  Copyright © 2023-2024 United States Government as represented by the Administrator of the
+  National Aeronautics and Space Administration. All Rights Reserved.
+
+Modifications, by Rayyan Asim, December 2026
+  This data is a Modification derived from Original Software provided by NASA.
+  2026-12-22  The .xls states and covariances, the .cdm states and covariances, and the
+              expected values were converted to one JSON file. The .cdm covariances were
+              rotated from RTN to inertial axes. No other values were changed.

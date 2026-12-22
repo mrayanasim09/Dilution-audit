@@ -67,4 +67,4 @@ ruff check . && mypy      # lint and type-check
 
 ## License
 
-MIT. See [`LICENSE`](LICENSE).
+MIT, except the test data derived from NASA CARA_Analysis_Tools, which stays under the NASA Open Source Agreement. See [`LICENSE`](LICENSE) and [`tests/data/NOTICE`](tests/data/NOTICE).

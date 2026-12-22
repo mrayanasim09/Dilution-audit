@@ -42,6 +42,9 @@ path = "src/dilution_audit/__init__.py"
 [tool.hatch.build.targets.wheel]
 packages = ["src/dilution_audit"]
 
+[tool.hatch.build.targets.sdist]
+exclude = ["/tests", "/scripts"]  # NASA-derived test data is not MIT; see tests/data/NOTICE
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
