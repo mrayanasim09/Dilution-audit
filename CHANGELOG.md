@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Added
 - `dilution_audit.pc`: 2D Pc in the encounter plane (circle, square, equal-area square), CARA-style covariance remediation, maximum Pc over covariance scale, signed dilution coordinate, Monte Carlo Pc with standard error.
 - G1 fixture from NASA CARA_Analysis_Tools (11 Alfano 2009 cases and the Omitron case) and its build script; G2 agreement tests against pyrmathconjunction and keepout-ca (`[oracle]` extra, separate CI job); G3 Monte Carlo agreement and property tests.
+- Pre-registration revised after feasibility runs (decision 0005): relative saving in H1, risk matched per regime, absolute risk as co-primary, Kelvins check before registration.
 - NASA Open Source Agreement and a notice for the NASA-derived test data, which is not MIT and is left out of the source archive.
 - Pre-registration revised before registration (decision 0004): regime definition, sequential estimate errors, event population, burn size, testable H1 and H2, 279 baseline rules, tighter fuel precision.
 - Pre-registration: baseline grid, ρ, δ, precision targets, rare-event sampling and the second generator are now specified.

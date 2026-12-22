@@ -1,6 +1,6 @@
 # 0004: Design revisions before registration
 
-Date: 2026-12-22 · Status: accepted, except the items under "Still open" · Amends 0002 and 0003
+Date: 2026-12-22 · Status: accepted, amended by [0005](0005-feasibility-revisions.md) · Amends 0002 and 0003
 
 A design review before registration found definitions that could not be tested as written, and choices that favoured one side. The full wording is in `prereg/HYPOTHESES.md`.
 
@@ -25,8 +25,4 @@ A design review before registration found definitions that could not be tested a
 
 For G5: Kuhl et al. shrink the covariance by (1 − k) in the decision model (Eqs. 7–9) but grow it backwards from TCA by (1 + k) when generating encounters (Algorithm 7). G-A uses the first form and G5 the second.
 
-## Still open
-
-1. The event-population values (§8).
-2. The G-B values (§8).
-3. Whether the adaptive policy's risk is matched overall or in each regime (§5.1).
+The items left open here (event population, G-B values, risk matching) are settled in 0005.
