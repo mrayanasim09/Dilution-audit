@@ -2,7 +2,7 @@
 
 **Stress-test satellite collision-avoidance decision policies against covariance miscalibration, split by probability-dilution regime.**
 
-> Status: pre-alpha (Phase 0). No results yet. The study design is pre-registered in [`prereg/HYPOTHESES.md`](prereg/HYPOTHESES.md) before any experiments are run. Progress against the validation gates is tracked in [`ROADMAP.md`](ROADMAP.md).
+> Status: pre-alpha (Phase 1 complete: Pc code and gates G1–G3). No results yet. The study design in [`prereg/HYPOTHESES.md`](prereg/HYPOTHESES.md) is a draft. It will be registered on OSF before the full experiment is run. Progress against the validation gates is tracked in [`ROADMAP.md`](ROADMAP.md).
 
 ## The question
 
