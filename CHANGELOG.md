@@ -14,7 +14,8 @@ All notable changes to this project are documented here. The format follows
 - Pre-registration draft (`prereg/HYPOTHESES.md`), roadmap with validation gates, decision records.
 
 ### Fixed
-- Pc could come out at half its true value when sigma was below about 2e-4 of the hard-body radius, the range that clipped covariances fall in.
-- A clipped covariance could stay non-positive definite after rounding and raise an error (found with NASA CARA's `testNonPositiveDefinite` case, now part of G1).
-- An exact direct hit returned NaN; it now returns a finite Pc. Zero relative velocity now raises `ValueError`.
+- Pc could come out at half its true value, or at zero for the square, when the covariance was very thin compared with the hard-body radius. Both shapes are now integrated along the covariance's thin axis.
+- Eigenvalue clipping now follows NASA CARA's limit exactly. Before, a clipped covariance could raise an error (found with CARA's `testNonPositiveDefinite` case, now part of G1).
+- A direct hit could return NaN, or a Pc of zero when the states were not exactly at closest approach.
+- NaN or infinite inputs, a negative hard-body radius and zero relative velocity now raise `ValueError`.
 - G2 now also checks maximum Pc against keepout-ca.

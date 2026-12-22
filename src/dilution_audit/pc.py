@@ -6,19 +6,23 @@ Conventions follow NASA CARA's ``Pc2D_Foster`` (CARA_Analysis_Tools):
 * relative position ``r = r1 - r2`` and velocity ``v = v1 - v2``;
 * encounter frame ``y = v/|v|``, ``z = (r x v)/|r x v|``, ``x = y x z``;
 * the combined 3x3 position covariance is projected onto the (x, z) plane;
-* eigenvalues of the projected covariance below ``(1e-4 * HBR)^2`` are clipped
-  (or below ``1e-14`` of the largest one, which double precision cannot represent).
+* eigenvalues of the projected covariance below ``(1e-4 * HBR)^2`` are clipped.
 
 Units are whatever the caller uses (all inputs must be consistent).
 
-Instead of a 2D quadrature, the circle integral is reduced to an exact 1D
-integral in the principal axes of the covariance: the coordinate along one
-axis is integrated numerically and the other is integrated analytically with
-the normal CDF.
+Instead of a 2D quadrature, Pc is reduced to an exact 1D integral in the
+principal axes of the covariance: the coordinate along the thin axis is
+integrated numerically and the other analytically with the normal CDF.
+
+Rounding in the covariance entries limits the accuracy of Pc once
+sigma_max / sigma_min (after clipping) exceeds about 1e6: relative errors can pass
+1e-3, mostly in the tails. By a ratio of about 1e8 (sigma_max of 1e4 * HBR at the
+clipping limit) Pc can be wrong by orders of magnitude.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Literal
 
 import numpy as np
@@ -56,7 +60,9 @@ def encounter_plane(
     if speed == 0.0:
         raise ValueError("2D Pc is undefined for zero relative velocity")
     h = np.cross(r, v)
-    if not h.any():  # direct hit: any in-plane axes will do
+    h -= (h @ v) / speed**2 * v  # far from TCA, rounding leaves h not quite perpendicular to v
+    # Direct hit: h is only rounding noise, and any in-plane axes will do for a circle.
+    if np.linalg.norm(h) <= 1e-12 * np.linalg.norm(r) * speed:
         h = np.cross(np.eye(3)[np.argmin(np.abs(v))], v)
     y_hat = v / speed
     z_hat = h / np.linalg.norm(h)
@@ -68,24 +74,13 @@ def encounter_plane(
     return miss, 0.5 * (cov2d + cov2d.T)
 
 
-def remediate_covariance(cov2d: ArrayLike, hbr: float) -> tuple[FloatArray, bool]:
-    """Clip eigenvalues below ``(1e-4 * hbr)**2`` (CARA's remediation).
-
-    The floor is never below ``1e-14`` of the largest eigenvalue: a smaller one is
-    lost to rounding when the matrix is rebuilt, leaving it non-positive definite.
-    Returns the remediated matrix and whether any eigenvalue was clipped.
-    """
-    c = np.asarray(cov2d, dtype=float)
-    vals, vecs = np.linalg.eigh(c)
-    floor = max((1e-4 * hbr) ** 2, 1e-14 * vals[-1])
-    clipped = bool(np.any(vals < floor))
-    if clipped:
-        vals = np.maximum(vals, floor)
-        c = (vecs * vals) @ vecs.T
-    return c, clipped
-
-
 # ----------------------------------------------------------------------------- Pc
+
+
+def _check_inputs(miss: ArrayLike, cov2d: ArrayLike, hbr: float) -> None:
+    """A NaN Pc would compare as below any threshold, so bad inputs must raise."""
+    if not (np.isfinite(miss).all() and np.isfinite(cov2d).all() and 0.0 <= hbr < np.inf):
+        raise ValueError("miss, cov2d and hbr must be finite, and hbr non-negative")
 
 
 def _interval_prob(lo: float, hi: float) -> float:
@@ -95,70 +90,84 @@ def _interval_prob(lo: float, hi: float) -> float:
     return float(special.ndtr(hi) - special.ndtr(lo))
 
 
-def _spike_points(mean: float, sigma: float, half_width: float) -> list[float] | None:
-    """Break points around a Gaussian that may be far narrower than the interval.
+def _integrate_normal(
+    miss: ArrayLike,
+    cov2d: ArrayLike,
+    floor: float,
+    half_width: Callable[[FloatArray], float],
+    chord: Callable[[float, FloatArray], tuple[float, float]],
+    kinks: Callable[[FloatArray], list[float]],
+) -> float:
+    """Probability that N(miss, cov2d) falls in a convex region symmetric about the origin.
 
-    Without them ``quad`` can sample only where the density underflows to zero.
+    ``u`` runs along the thin principal axis and ``w`` along the wide one. The region spans
+    ``|u| < half_width(axes)`` and ``chord(u, axes)`` in ``w``. ``w`` is integrated exactly.
+    Eigenvalues below ``floor`` are raised to it.
     """
-    points = [mean + k * sigma for k in (-8.0, -1.0, 0.0, 1.0, 8.0)]
-    return [p for p in points if abs(p) < half_width] or None
-
-
-def pc_circle(miss: ArrayLike, cov2d: ArrayLike, hbr: float) -> float:
-    """Pc for a circular hard-body region of radius ``hbr`` centred on the origin,
-    with relative position ~ N(miss, cov2d)."""
-    m = np.asarray(miss, dtype=float)
-    vals, vecs = np.linalg.eigh(np.asarray(cov2d, dtype=float))
-    if np.any(vals <= 0.0):
-        raise ValueError("cov2d must be positive definite (remediate it first)")
-    mx, my = vecs.T @ m
-    sx, sy = np.sqrt(vals)
+    vals, axes = np.linalg.eigh(np.asarray(cov2d, dtype=float))
+    vals = np.maximum(vals, floor)
+    if not np.all(vals > 0.0):
+        raise ValueError("cov2d must be positive definite")
+    mu, mw = axes.T @ np.asarray(miss, dtype=float)
+    su, sw = np.sqrt(vals)
+    reach = half_width(axes)
 
     def integrand(theta: float) -> float:
-        # x = R sin(theta), chord half-height = R cos(theta), dx = R cos(theta) dtheta
-        x = hbr * np.sin(theta)
-        h = hbr * np.cos(theta)
-        zx = (x - mx) / sx
-        dens = np.exp(-0.5 * zx * zx) / (sx * _SQRT_2PI)
-        return float(dens * _interval_prob((-h - my) / sy, (h - my) / sy) * h)
+        u = reach * np.sin(theta)
+        lo, hi = chord(u, axes)
+        z = (u - mu) / su
+        dens = np.exp(-0.5 * z * z) / (su * _SQRT_2PI)
+        return float(dens * _interval_prob((lo - mw) / sw, (hi - mw) / sw) * reach * np.cos(theta))
 
-    spike = _spike_points(mx, sx, hbr)
-    points = np.arcsin(np.array(spike) / hbr) if spike else None
+    # Without break points quad can step over a density far narrower than the region.
+    points = [mu + k * su for k in (-8.0, -1.0, 0.0, 1.0, 8.0)] + kinks(axes)
+    inside = [float(np.arcsin(p / reach)) for p in points if abs(p) < reach]
     val, _ = integrate.quad(
-        integrand, -np.pi / 2, np.pi / 2, points=points, epsabs=0.0, epsrel=1e-10, limit=400
+        integrand, -np.pi / 2, np.pi / 2, points=inside or None, epsabs=0.0, epsrel=1e-10, limit=400
     )
     return float(min(max(val, 0.0), 1.0))
 
 
-def pc_square(miss: ArrayLike, cov2d: ArrayLike, half_width: float) -> float:
+def pc_circle(miss: ArrayLike, cov2d: ArrayLike, hbr: float, floor: float = 0.0) -> float:
+    """Pc for a circular hard-body region of radius ``hbr`` centred on the origin,
+    with relative position ~ N(miss, cov2d). Eigenvalues are clipped up to ``floor``."""
+    _check_inputs(miss, cov2d, hbr)
+
+    def chord(u: float, _: FloatArray) -> tuple[float, float]:
+        h = float(np.sqrt(max(hbr * hbr - u * u, 0.0)))
+        return -h, h
+
+    return _integrate_normal(miss, cov2d, floor, lambda _: hbr, chord, lambda _: [])
+
+
+def pc_square(miss: ArrayLike, cov2d: ArrayLike, half_width: float, floor: float = 0.0) -> float:
     """Pc for an axis-aligned square ``[-a, a]^2`` in the encounter-plane axes."""
-    mx, my = np.asarray(miss, dtype=float)
-    c = np.asarray(cov2d, dtype=float)
-    sxx, sxy, syy = c[0, 0], c[0, 1], c[1, 1]
-    sx = np.sqrt(sxx)
-    s_cond = np.sqrt(syy - sxy * sxy / sxx)
+    _check_inputs(miss, cov2d, half_width)
     a = half_width
 
-    def integrand(x: float) -> float:
-        zx = (x - mx) / sx
-        dens = np.exp(-0.5 * zx * zx) / (sx * _SQRT_2PI)
-        mu = my + sxy / sxx * (x - mx)
-        return float(dens * _interval_prob((-a - mu) / s_cond, (a - mu) / s_cond))
+    def chord(u: float, axes: FloatArray) -> tuple[float, float]:
+        spans = [(-u * p / q, a / abs(q)) for p, q in axes if q != 0.0]
+        lo, hi = max(c - h for c, h in spans), min(c + h for c, h in spans)
+        return lo, max(lo, hi)
 
-    points = _spike_points(mx, sx, a)
-    val, _ = integrate.quad(integrand, -a, a, points=points, epsabs=0.0, epsrel=1e-10, limit=400)
-    return float(min(max(val, 0.0), 1.0))
+    def kinks(axes: FloatArray) -> list[float]:
+        corner = a * float(abs(abs(axes[0, 0]) - abs(axes[1, 0])))
+        return [-corner, corner]
+
+    return _integrate_normal(
+        miss, cov2d, floor, lambda axes: a * float(np.abs(axes[:, 0]).sum()), chord, kinks
+    )
 
 
 def pc_2d_plane(miss: ArrayLike, cov2d: ArrayLike, hbr: float, shape: Shape = "circle") -> float:
-    """Pc in the encounter plane for a given hard-body shape (after remediation)."""
-    c, _ = remediate_covariance(cov2d, hbr)
+    """Pc in the encounter plane for a given hard-body shape, with CARA's eigenvalue clipping."""
+    floor = (1e-4 * hbr) ** 2
     if shape == "circle":
-        return pc_circle(miss, c, hbr)
+        return pc_circle(miss, cov2d, hbr, floor)
     if shape == "square":
-        return pc_square(miss, c, hbr)
+        return pc_square(miss, cov2d, hbr, floor)
     if shape == "square_equal_area":
-        return pc_square(miss, c, np.sqrt(np.pi) / 2 * hbr)
+        return pc_square(miss, cov2d, np.sqrt(np.pi) / 2 * hbr, floor)
     raise ValueError(f"unknown hard-body shape {shape!r}")
 
 
@@ -188,6 +197,9 @@ def max_pc_over_scale(miss: ArrayLike, cov2d: ArrayLike, hbr: float) -> tuple[fl
     vector lies inside the hard-body circle, Pc keeps rising as the covariance
     shrinks, and ``(0.0, 1.0)`` is returned.
     """
+    _check_inputs(miss, cov2d, hbr)
+    if hbr == 0.0:
+        raise ValueError("maximum Pc is undefined for a zero hard-body radius")
     m = np.asarray(miss, dtype=float)
     c = np.asarray(cov2d, dtype=float)
     if float(np.linalg.norm(m)) < hbr:
@@ -240,6 +252,7 @@ def pc_monte_carlo(
     chunk: int = 1_000_000,
 ) -> tuple[float, float]:
     """Monte Carlo estimate of the circular 2D Pc and its standard error."""
+    _check_inputs(miss, cov2d, hbr)
     m = np.asarray(miss, dtype=float)
     chol = np.linalg.cholesky(np.asarray(cov2d, dtype=float))
     hits = 0

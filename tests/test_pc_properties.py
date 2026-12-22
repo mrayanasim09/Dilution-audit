@@ -99,6 +99,90 @@ def test_clipped_covariance_keeps_all_of_the_probability(shape: str, mx: float) 
     assert pc == pytest.approx(exact, rel=1e-4)
 
 
+@pytest.mark.parametrize(
+    ("miss", "cov", "hbr", "exact"),
+    [
+        # Thin tilted ridges that cross only a sliver of the square. Exact values: a 1D normal
+        # along the ridge, Phi(-1.95) - Phi(-2.05), and dense quadrature checked by Monte Carlo.
+        ([1.0, 40.0], [[0.16000025, 8.0], [8.0, 400.0]], 1.0, 0.00540584),
+        (
+            [1.2010681060312414, 0.0],
+            [[0.04402591643511365, -0.207550762870246], [-0.207550762870246, 0.9784304382204787]],
+            1.0,
+            0.0129481,
+        ),
+        (
+            [-14.994326185303088, -655.7327618047877],
+            [[517.3339926809712, 22739.093172792447], [22739.093172792447, 999482.666007219]],
+            10.0,
+            0.006436,
+        ),
+    ],
+)
+def test_square_catches_thin_tilted_ridges(
+    miss: list[float], cov: list[list[float]], hbr: float, exact: float
+) -> None:
+    assert pc_2d_plane(miss, cov, hbr, "square") == pytest.approx(exact, rel=1e-4)
+
+
+def test_clipping_uses_the_exact_cara_floor() -> None:
+    # sigma_max = 5000 km rounds the CARA floor (2 mm) away if the matrix is ever rebuilt.
+    hbr, big = 20.0, 5e6
+    rot = np.array([[0.8, -0.6], [0.6, 0.8]])
+    cov = rot @ np.diag([-1.0, big**2]) @ rot.T
+    for offset, half in ((19.9, np.sqrt(hbr**2 - 19.9**2)), (20.1, 0.0)):
+        exact = 2 * half / (big * np.sqrt(2 * np.pi))
+        assert pc_2d_plane(rot @ [offset, 0.0], cov, hbr) == pytest.approx(
+            exact, rel=1e-4, abs=1e-20
+        )
+
+
+@pytest.mark.parametrize("seconds_from_tca", [0.0, 10.0, 600.0])
+def test_direct_hit_does_not_depend_on_being_exactly_at_tca(seconds_from_tca: float) -> None:
+    x, cov = np.array([7e6, 0.0, 0.0]), np.eye(3) * 50.0
+    v1, v2 = np.array([100.3, 7500.1, 0.0]), np.array([0.0, -2100.7, 7100.3])
+    t = seconds_from_tca
+    pc = pc2d(x + t * v1, v1, cov, x + t * v2, v2, cov, 20.0)
+    assert pc == pytest.approx(1 - np.exp(-2), rel=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("miss", "cov", "hbr"),
+    [
+        ([np.nan, 0.0], [[1.0, 0.0], [0.0, 1.0]], 1.0),
+        ([5.0, 0.0], [[1.0, np.nan], [0.0, 1.0]], 1.0),  # eigh reads only the lower triangle
+        ([5.0, 0.0], [[1.0, 0.0], [0.0, np.inf]], 1.0),
+        ([5.0, 0.0], [[1.0, 0.0], [0.0, 1.0]], np.nan),
+        ([5.0, 0.0], [[1.0, 0.0], [0.0, 1.0]], -1.0),
+    ],
+)
+def test_bad_inputs_raise_instead_of_looking_safe(
+    miss: list[float], cov: list[list[float]], hbr: float
+) -> None:
+    for call in (
+        lambda: pc_2d_plane(miss, cov, hbr),
+        lambda: pc_2d_plane(miss, cov, hbr, "square"),
+        lambda: max_pc_over_scale(miss, cov, hbr),
+        lambda: pc_monte_carlo(miss, cov, hbr, 10, np.random.default_rng(0)),
+    ):
+        with pytest.raises(ValueError, match="finite"):
+            call()
+
+
+def test_dilution_needs_a_positive_hard_body_radius() -> None:
+    with pytest.raises(ValueError, match="hard-body radius"):
+        dilution_coordinate([5.0, 3.0], np.eye(2), 0.0)
+
+
+def test_square_axes_do_not_depend_on_being_exactly_at_tca() -> None:
+    v, cov = [0.0, 0.0, 15000.0], np.diag([1e4, 1.0, 1e6])
+    at_tca, far = (
+        pc2d([0.35355, 0.35355, z], v, cov, [0, 0, 0], [0, 0, 0], np.zeros((3, 3)), 20.0, "square")
+        for z in (0.0, 9e7)
+    )
+    assert far == pytest.approx(at_tca, rel=1e-6)
+
+
 def test_direct_hit_has_a_finite_pc() -> None:
     r, cov, hbr = np.array([7000.0, 0.0, 0.0]), np.eye(3) * 0.01**2, 0.02
     pc = pc2d(r, np.array([0, 7.5, 0]), cov, r, np.array([0, 0, 7.5]), cov, hbr)
