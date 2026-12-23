@@ -87,12 +87,10 @@ def _check_symmetric(cov: FloatArray) -> None:
 
 def _check_inputs(miss: ArrayLike, cov2d: ArrayLike, hbr: ArrayLike) -> None:
     """A NaN Pc would compare as below any threshold, so bad inputs must raise."""
-    h = np.asarray(hbr, dtype=float)
-    if not (
-        np.isfinite(miss).all() and np.isfinite(cov2d).all() and np.all((h >= 0) & (h < np.inf))
-    ):
+    m, c, h = (np.asarray(a, dtype=float) for a in (miss, cov2d, hbr))
+    if not (np.isfinite(m).all() and np.isfinite(c).all() and np.all((h >= 0) & (h < np.inf))):
         raise ValueError("miss, cov2d and hbr must be finite, and hbr non-negative")
-    _check_symmetric(np.asarray(cov2d, dtype=float))
+    _check_symmetric(c)
 
 
 def _principal_axes(cov2d: ArrayLike, floor: ArrayLike) -> tuple[FloatArray, FloatArray]:
@@ -113,8 +111,8 @@ def _principal_axes(cov2d: ArrayLike, floor: ArrayLike) -> tuple[FloatArray, Flo
 def _interval_prob(lo: float, hi: float) -> float:
     """P(lo < Z < hi) for standard normal Z, accurate in both tails."""
     if lo > 0.0:
-        return float(special.ndtr(-lo) - special.ndtr(-hi))
-    return float(special.ndtr(hi) - special.ndtr(lo))
+        return float(special.ndtr(-lo)) - float(special.ndtr(-hi))
+    return float(special.ndtr(hi)) - float(special.ndtr(lo))
 
 
 def _integrate_normal(
@@ -306,7 +304,8 @@ def max_pc_over_scale_many(
 def dilution_coordinate_many(miss: ArrayLike, cov2d: ArrayLike, hbr: ArrayLike) -> FloatArray:
     """``dilution_coordinate`` for n events; shapes as in ``pc_circle_many``."""
     with np.errstate(divide="ignore"):
-        return -0.5 * np.log10(max_pc_over_scale_many(miss, cov2d, hbr)[0])
+        coordinate: FloatArray = -0.5 * np.log10(max_pc_over_scale_many(miss, cov2d, hbr)[0])
+    return coordinate
 
 
 def max_pc_over_scale(miss: ArrayLike, cov2d: ArrayLike, hbr: float) -> tuple[float, float]:
