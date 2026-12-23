@@ -33,17 +33,22 @@ R₀ combines a decision 24 h before TCA, which Ferrara et al. (arXiv:2508.05876
 - **Static rules.** Maneuver at the first CDM at or after cutoff t_c where Pc ≥ p\*. The grid is t_c ∈ {72, 64, 56, 48, 40, 32, 24, 16, 8} h × 31 thresholds p\*, evenly spaced in log from 1e-5 to 1e-2: 279 rules. The nine cutoffs are the rule-based planners of Kuhl et al. (arXiv:2501.02667, Table 4).
 - **MDP.** Backward induction on binned states: time to TCA, Pc and burn cost. The true k is hidden from it.
 - **Freedoms, the same for both sides:**
-  - inflate the reported sigma by {1, 1.41, 2} before using it;
+  - inflate the reported sigma by {1, 1.41, 2, 2.83, 4} before using it;
   - size burns to a Pc of {3.2e-6, 1e-5, 3e-5, 1e-4};
-  - mix any two of its candidate policies at random with fixed shares. The candidates are the 279 rules at the 12 settings above, or every MDP trained at those settings while its risk weights are searched.
-- **MDP grid.** It is refined, on tuning seeds at k = 1, until doubling the Pc bins, the burn-cost bins or the training events each changes fuel at the cap by less than 1%. The convergence table is published.
+  - mix any two of its candidate policies at random with fixed shares. The candidates are the 279 rules at the 20 settings above, or every MDP trained in the search of §5 at those settings.
+- **MDP grid.** It is refined, on tuning seeds at k = 1, until doubling the Pc bins, the burn-cost bins or the training events each changes fuel at the cap by less than 1%. The MDPs of H1 are checked separately (§5, step 2). Both convergence tables are published.
 - **Ablation, at k = 1 only.** The MDP with a dilution bucket added to its state.
 
 ## 5. Test of H1
 
-1. **Tuning (tuning seeds).** Each side takes the candidate or mixture with the least fuel, averaged over k ∈ {0.5, 0.71, 1}, whose risk is at or below the cap at each of the three k. The MDP trains on events with k drawn equally from the three values. It has one non-negative risk weight per k, and a k whose cap does not bind gets weight zero. One weight shared by all k would spend its fuel at the wrong k and favour the rule.
-2. **Evaluation (fresh seeds).** Q = Fuel(rule) / Fuel(MDP), each averaged over the three k. At least 10 pairs of tuning and evaluation seeds, tuned again in each pair. The interval is a two-sided 95% t interval on log Q over the pairs.
-3. **Valid** only if, for each side and each k, the upper bound of a one-sided 95% t interval for risk is at most 1.10 times the cap. If not, H1 is reported as not tested.
+1. **Tuning (tuning seeds).** Each side takes the candidate or mixture with the least fuel, averaged over k ∈ {0.5, 0.71, 1}, whose risk is at or below the cap at each of the three k. The MDP trains on events with k drawn equally from the three values. It has one non-negative risk weight per k, because one weight shared by all k would spend its fuel at the wrong k and favour the rule.
+   - *Search for the MDP's weights, fixed in advance.* The total weight is split over the three k in thirds, which gives 10 splits, including all of it on one k. For each of the 20 settings and each split, the total is searched by bisection on its base-10 logarithm, from 1 to 11 (fuel as displacement in m per hour of lead time), in 13 steps, towards a largest risk equal to the cap. With the two end points this is 15 trained MDPs per split and 3,000 per seed pair. All of them are candidates, and no others are added.
+2. **Convergence of the H1 MDP.** After registration and before any evaluation seed is run, the search is repeated on the tuning seeds of the first pair with the Pc bins, the burn-cost bins, the training events and the split of the weights (sixths instead of thirds) each doubled in turn. If a doubling lowers the fuel at the cap by 1% or more, it is adopted for all pairs and the check is repeated. The rule is searched exhaustively and needs no such check.
+3. **Evaluation (fresh seeds).** Exactly 10 pairs of tuning and evaluation seeds, tuned again in each pair. No pairs are added after a result is seen.
+   - *Fuel at equal risk.* On the evaluation events, each side's fuel is moved to the cap along the straight line through its own two mixed candidates, so that its largest risk over the three k equals the cap. The line may be extended beyond the two candidates. A side whose best choice is a single candidate is not moved.
+   - Q = Fuel(rule) / Fuel(MDP), each at equal risk and averaged over the three k. The interval is a two-sided 95% t interval on log Q over the 10 pairs. Q without the move is published next to it.
+   - *Why.* A side that lands slightly above the cap looks cheaper than it is. In a test with rules only, 6% more risk lowered fuel by about 3%, which is more than half the margin. The move removed that difference (§12).
+   - *Valid* only if, for each side and each k, the upper bound of a one-sided 95% t interval for risk *before the move* is at most 1.10 times the cap. If not, H1 is reported as not tested.
 4. **Verdict.**
    - *Supported:* the upper bound of Q is at most 1.05 in both G-A and G-B.
    - *Refuted:* the lower bound of Q is above 1.05 in G-A or in G-B.
@@ -54,12 +59,12 @@ R₀ combines a decision 24 h before TCA, which Ferrara et al. (arXiv:2508.05876
 
 ## 6. Main measurement: decision error against burn-size error
 
-No hypothesis is attached. Three policies are used: R₀, the best rule and the MDP, the last two tuned at k = 1 to the cap with the freedoms of §4, then **frozen**.
+No hypothesis is attached. Three policies are used: R₀, the best rule and the MDP, the last two tuned at k = 1 to the cap with the freedoms of §4, then **frozen**. The MDP is found by the search of §5, with the whole weight on k = 1.
 
-- **R(d, b)** is the risk when the decision uses covariance d and the burn size uses covariance b, each reported (r) or true (t, meaning k = 1). The policy's own inflation applies to both. If the decision says burn but the size comes out as zero, it counts as no burn and monitoring continues.
+- **R(d, b)** is the risk when the decision uses covariance d and the burn size uses covariance b, each reported (r) or true (t, meaning k = 1). Everything used to decide comes from d: Pc, the burn cost in the MDP's state, and the check that a burn is needed (§10). Only the burn that is carried out, and so its fuel, comes from b. The policy's own inflation applies to both. If the decision says burn but the size comes out as zero, it counts as no burn and monitoring continues.
 - **Two orders.** Decision first: R(r,t) − R(t,t), then sizing R(r,r) − R(r,t). Sizing first: R(t,r) − R(t,t), then decision R(r,r) − R(t,r).
 - **Shares.** The decision share is the mean of its two values, and so is the sizing share. They add up to R(r,r) − R(t,t). All four risks and the interaction are published. The same split is reported for fuel.
-- **Headline cells.** Risk in G-A at k = 0.5 and k = 0.71 on both axes, for the three policies: six cells. "Burn size fails first" is claimed in a cell only if sizing adds more risk than the decision in *both* orders, and the reverse for the decision. Each difference is judged with a t interval over the seed pairs, simultaneous over the six cells (Bonferroni, 95%). Otherwise the cell is reported as "no clear order".
+- **Headline cells.** Risk in G-A at k = 0.5 and k = 0.71 on both axes, for the three policies: six cells. "Burn size fails first" is claimed in a cell only if sizing adds more risk than the decision in *both* orders, and the reverse for the decision. Each difference is judged with a t interval over the 10 seed pairs, simultaneous over the six cells (Bonferroni, 95%). Otherwise the cell is reported as "no clear order".
 
 Everything below is descriptive, with unadjusted 95% intervals:
 
@@ -72,7 +77,7 @@ Everything below is descriptive, with unadjusted 95% intervals:
 
 - **Risk estimate.** Risk is the mean *true* Pc after the decision, computed with the exact Pc and the true covariance. This is the expected collision rate given the data, with less noise than counting collisions. Counted collisions are a check and must agree within 3 standard errors.
 - **Pairing.** Both sides, and all k, use the same events within a seed pair.
-- **Events per seed, N.** A pilot at k = 1 on pilot-only seeds fixes N so that (a) the 95% interval of Q has a half-width of at most 2%, and (b) each policy's risk has a standard error of at most 3% over the seed pairs. N and the cap are recorded here *before* the full experiment.
+- **Events per seed, N.** A pilot at k = 1 on pilot-only seeds fixes N so that (a) the 95% interval of Q has a half-width of at most 2%, and (b) each policy's risk has a standard error of at most 2% over the 10 seed pairs. N and the cap are recorded here *before* the full experiment.
 - Seed pairs are independent, so the intervals include tuning noise.
 
 ## 8. Scenario generators
@@ -113,14 +118,14 @@ Everything below is descriptive, with unadjusted 95% intervals:
 - A scale k on sigma, constant over an event. On both axes: k ∈ {0.5, 0.71, 1, 1.41, 2}. On one axis only: k ∈ {0.5, 2}.
 - **Why this range.** H1 uses k ≤ 1 because Zaidi & Hejduk (2016) state that undersized covariances are far more common in practice.
   - *Measured.* [Reihs et al. (2017)](https://conference.sdo.esoc.esa.int/proceedings/sdc7/paper/449/SDC7-paper449.pdf) compared the CDM covariances of four ESA satellites with their operational orbits. Sigma needed factors of about 1.25 to 1.9 (radial) and 1.45 to 1.7 (along-track), which is k of about 0.53 to 0.80.
-  - *Used in practice.* The scaled-Pc method [typically searches factors of 0.25 to 4 on sigma](https://www.eusst.eu/sites/default/files/documents/ICSSA-22_CONAN.pdf). NASA CARA calls the wider range of 0.2 to 5 [unrealistically large for nearly all cases](https://ntrs.nasa.gov/api/citations/20160001874/downloads/20160001874.pdf).
+  - *Used in practice.* The scaled-Pc method [typically searches factors of 0.25 to 4 on sigma](https://www.eusst.eu/sites/default/files/documents/ICSSA-22_CONAN.pdf).
 - **Limits of that evidence.** The four satellites are well tracked. Debris, which dominates the combined covariance, may be worse. The same paper found different factors per axis, so the one-axis cases are included. The k grid is a design choice and not a distribution of real errors.
 - Not covered: bias in the mean, and errors that change during an event.
 - Every transformed covariance must pass a positive-definiteness check.
 
 ## 10. Maneuver model and limitations (stated in advance)
 
-Impulsive single burn, Δm ≈ Δv × lead time, covariance unchanged after the burn. The burn is sized from the *reported* covariance, for every policy, to bring the reported Pc down to the policy's burn goal (§4). The lowest goal, 1e-4 × 10^−1.5 ≈ 3.2e-6, is NASA's recommended post-mitigation goal (CA Handbook Rev 2, Vol. 1, PDF p. 46). The burn moves the miss along one encounter-plane axis, the secondary's long axis, in whichever direction needs less Δv. The factor between Δv × lead time and Δm is set to 1, so ratios of fuel are meaningful and values in cm/s are indicative. No policy may maneuver when the reported Pc is already at or below that goal. A collision is judged on the true miss after the burn.
+Impulsive single burn, Δm ≈ Δv × lead time, covariance unchanged after the burn. The burn is sized from the *reported* covariance, for every policy, to bring the reported Pc down to the policy's burn goal (§4). The lowest goal, 1e-4 × 10^−1.5 ≈ 3.2e-6, is NASA's recommended post-mitigation goal (CA Handbook Rev 2, Vol. 1, PDF p. 46). The burn moves the miss along one encounter-plane axis, the secondary's long axis, in whichever direction needs less Δv. The factor between Δv × lead time and Δm is set to 1, so ratios of fuel are meaningful and values in cm/s are indicative. No policy may maneuver when the reported Pc, after the policy's own inflation, is already at or below that policy's own burn goal. A collision is judged on the true miss after the burn.
 
 No claims are made about real operators or real fleets. All claims are conditional on the generator and these assumptions.
 
@@ -132,8 +137,12 @@ G1 NASA CARA 2D Pc test cases · G2 agreement with independent Pc implementation
 
 - Feasibility runs of earlier designs: [decision 0005](../decisions/0005-feasibility-revisions.md), `scripts/feasibility.py`.
 - Design-review runs: [decision 0006](../decisions/0006-design-review.md), section 3, `scripts/design_review.py`. They matter for this design:
-  - *H1 at k = 1 only.* With sigma ×1.41 and a burn goal of 3e-5 on both sides, two mixed rules and the MDP used almost the same fuel. This makes support for H1 likely at k = 1. Nothing is known for tuning over several k: **no such MDP has been run.**
+  - *H1 at k = 1 only.* With sigma ×1.41 and a burn goal of 3e-5 on both sides, two mixed rules and the MDP used almost the same fuel. This makes support for H1 likely at k = 1. **No MDP tuned over several k has been run.**
   - *Main measurement.* The best rule was run at other k with burns sized from the reported and from the true covariance. The closed form P(Gk²/P)^(k²) for the risk left after a burn was also known. So a large share for burn size at k = 0.5 is expected for the rule. No split has been computed for the MDP.
+  - *Which settings can meet the cap at all three k (rules only, risk only; seeds 7001, 7011, 7041 in G-A and 7051 in G-B).* With inflation 1 or 1.41 no single rule could: the lowest worst-case risk was 4 to 75 times the cap. With inflation 2 only the two lowest burn goals could, and with 2.83 and 4 the three lowest. This is why 2.83 and 4 were added. The fuel of these rules was not looked at. So the static side is known to be able to meet the cap, and its fuel there is not known.
+  - *Rules tuned at k = 0.5 to a looser cap* were also seen, with their fuel (decision 0006, section 3).
+  - *Events below the 1e-7 floor (rules only; G-A, seeds 7021 and 7031).* At 24 h and p\* = 1e-5, 1e-4 and 1e-3 with inflation 1, 1.41 and 2, they would add 0 to 3% to fuel and 0.1 to 9% to risk. The script was not kept.
+  - *Comparison at equal risk (rules only, k = 1; G-A, seeds 7100 to 7202).* Two sets of rules were compared, with one side tuned to the cap and then to 1.06 times the cap. As tuned, the fuel ratio moved from 0.819 to 0.792. At equal risk it was 0.822 and 0.821.
 - Kelvins input checks: [`validation/kelvins_plausibility.md`](../validation/kelvins_plausibility.md).
 
 ## Deviations log

@@ -83,7 +83,7 @@ Other rules, including some tuned at k = 0.5 to a looser cap, and the best rule 
 |---|---|---|
 | New question and H1 | Accepted, with the changes in section 5 | The old H2 was already decided, and the old H1 compared sides with unequal freedoms. The new H1 has not been run, except for its k = 1 part |
 | Margin | 5%, kept | It is just below the largest published saving over the best rule (about 6%, Kuhl et al. Table 4), and a half-width of 2% can resolve it. A larger margin would let a real published gain count as "no loss". A smaller one could not be tested at this precision |
-| Range of k | {0.5, 0.71, 1} for H1 and 0.5 to 2 for the split, kept | Reihs et al. (2017) measured factors on sigma of about 1.25 to 1.9 for four ESA satellites, which is k of 0.53 to 0.80. NASA CARA calls the wider range of 0.2 to 5 unrealistically large for nearly all cases. Sources and limits: section 9 of the pre-registration |
+| Range of k | {0.5, 0.71, 1} for H1 and 0.5 to 2 for the split, kept | Reihs et al. (2017) measured factors on sigma of about 1.25 to 1.9 for four ESA satellites, which is k of 0.53 to 0.80. Sources and limits: section 9 of the pre-registration |
 | What leads the paper | The split between decision error and burn-size error | It was not found in earlier work, it applies to any policy, and it gives a result whichever way H1 goes. H1 stays the only confirmatory test |
 
 A further close paper was found: [Kim, Eddy & Kochenderfer (2026)](https://arxiv.org/abs/2609.13428), a chance-constrained planner tested on eight NASA CARA conjunctions. It varies tracking quality and cadence, holds the burn at 0.1 m/s, and does not report a case where the planner is given a wrong covariance. It must be cited, and it makes the burn-size half of the question the clearer gap. The search used two search engines and was still short.
@@ -95,3 +95,14 @@ A further close paper was found: [Kim, Eddy & Kochenderfer (2026)](https://arxiv
 3. **Only six cells are tested in the split:** risk in G-A at k = 0.5 and 0.71 for three policies, with one correction for all six. The rest is descriptive.
 4. **Intervals are t intervals over seed pairs,** instead of a bootstrap across a map (0002), because the map is dropped.
 5. **Axis length and ratio are drawn from a normal copula with correlation −0.66.** The short axis then runs from 12 to 764 m (5th to 95th percentile), against 12 to 669 m in Kelvins. Independent draws gave 3 to 2,910 m (`scripts/check_kelvins.py`).
+
+A review of the rewritten plan on the same day found faults in it. These changes follow from it:
+
+6. **Fuel is compared at equal risk.** The plan allowed each side up to 1.10 times the cap but compared raw fuel. In a test with rules only, 6% more risk lowered fuel by about 3%, against a margin of 5%. Moving each side to the cap along the line between its two mixed policies removed the difference and lowered the spread between seed pairs from 1.6% to 1.3%.
+7. **Inflation {1, 1.41, 2, 2.83, 4} instead of {1, 1.41, 2}.** Only 2 of the 12 settings could meet the cap with a single rule, both at the edge of the grid. Now 8 of 20 can, in both generators.
+8. **The amount of search is fixed:** exactly 10 seed pairs, and 3,000 trained MDPs per pair by a written search. Both were open, so the verdict could have been influenced by when to stop.
+9. **The convergence check also covers the MDPs of H1,** after registration and before evaluation. Otherwise a weak MDP could make H1 pass.
+10. **The standard error of risk is at most 2% instead of 3%.** At 3%, a policy exactly at the cap fails the validity check about 8% of the time by chance. At 2% it is about 0.2%.
+11. **Decision inputs in R(d, b), the burn ban and the list of runs already seen** are written out in full. A NASA slide on scale factors was removed as a source, because it does not say whether they act on sigma or on variance.
+
+The tests behind 6 and 7 are printed by `scripts/design_review.py`.

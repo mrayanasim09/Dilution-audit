@@ -240,8 +240,10 @@ def _circle_many(
 def _to_principal(
     miss: ArrayLike, cov2d: ArrayLike, hbr: ArrayLike
 ) -> tuple[FloatArray, FloatArray, FloatArray]:
-    _check_inputs(miss, cov2d, hbr)
     m, c = np.asarray(miss, dtype=float), np.asarray(cov2d, dtype=float)
+    if m.shape[1:] != (2,) or c.shape[1:] != (2, 2):  # a flat miss would pass as two events
+        raise ValueError("miss must have shape (n, 2) and cov2d shape (n, 2, 2)")
+    _check_inputs(m, c, hbr)
     n = np.broadcast_shapes(m.shape[:1], c.shape[:1])  # one miss may go with many covariances
     m, h = np.broadcast_to(m, (*n, 2)), np.broadcast_to(np.asarray(hbr, dtype=float), n)
     if np.any(h == 0.0):

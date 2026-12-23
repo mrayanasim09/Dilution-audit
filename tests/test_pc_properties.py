@@ -1,6 +1,7 @@
 """Gate G3 (Monte Carlo vs analytic Pc) and mathematical properties of the Pc routines."""
 
 import itertools
+from collections.abc import Callable
 
 import numpy as np
 import pytest
@@ -283,6 +284,13 @@ def test_one_miss_with_many_covariances() -> None:
     miss, covs = [30.0, 1.0], np.eye(2) * np.array([50.0, 100.0, 200.0])[:, None, None]
     one = [max_pc_over_scale(miss, c, 10.0) for c in covs]
     assert np.transpose(max_pc_over_scale_many([miss], covs, 10.0)) == pytest.approx(np.array(one))
+
+
+@pytest.mark.parametrize("call", [pc_circle_many, max_pc_over_scale_many, dilution_coordinate_many])
+def test_many_events_need_an_event_dimension(call: Callable[..., object]) -> None:
+    for miss, cov in (([30.0, 1.0], [np.eye(2)]), ([[30.0, 1.0]], np.eye(2))):
+        with pytest.raises(ValueError, match="shape"):
+            call(miss, cov, 10.0)
 
 
 def test_max_pc_is_a_maximum() -> None:

@@ -3,9 +3,11 @@
 Builds on scripts/feasibility.py, with the burn along the secondary's long axis, as in Kelvins.
 Units: metres and hours, as there.
 Prints (1) rules and MDP at k = 1 with the same freedoms: sigma inflation, burn goal, and mixing of
-two policies to reach one risk cap; (2) policies tuned at k = 1, run at other k.
+two policies to reach one risk cap; (2) policies tuned at k = 1, run at other k; (3) which settings
+let a single rule meet the cap at every k of H1, risk only; (4) a test of the comparison at equal
+risk, with two sets of rules at k = 1.
 
-Usage: python scripts/design_review.py    (about 1 minute, 6 processes)
+Usage: python scripts/design_review.py    (about 3 minutes, 6 processes)
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ import numpy as np
 RULES = list(itertools.product(f.HOURS, f.THRESHOLDS))
 REFERENCE = RULES.index((24.0, f.THRESHOLDS[10]))  # 24 h, 1e-4
 SETTINGS = ((1.0, f.GOAL), (1.41, f.GOAL), (1.0, 3e-5), (1.41, 3e-5), (2.0, 3e-5), (2.0, 1e-4))
+GOALS = (f.GOAL, 1e-5, 3e-5, 1e-4)
 SCALES = {
     "1": 1.0, "0.5": 0.5, "2": 2.0,
     "0.5 on the long axis": (0.5, 1.0), "0.5 on the short axis": (1.0, 0.5),
@@ -35,6 +38,15 @@ def start(rng, n):
 
 def scan(q):
     return np.array([[x.mean() for x in f.rule(q, *r)] for r in RULES]).T
+
+
+def cheapest_mix(fuel, risk, cap):
+    """Two rules, one at or below the cap and one above it, and the share of the second."""
+    low, high = np.flatnonzero(risk <= cap), np.flatnonzero(risk > cap)
+    w = (cap - risk[low])[:, None] / (risk[high][None] - risk[low][:, None])
+    mixed = fuel[low][:, None] * (1 - w) + fuel[high][None] * w
+    i, j = np.unravel_index(mixed.argmin(), mixed.shape)
+    return low[i], high[j], w[i, j]
 
 
 # ------------------------------------------------------------------ MDP
@@ -87,16 +99,14 @@ def equal_freedoms(job):
     for inflation, goal in SETTINGS:
         q, e = f.observe(*tuning, inflation, goal), f.observe(*test, inflation, goal)
         fuel, risk = scan(q)
-        low, high = np.flatnonzero(risk <= cap), np.flatnonzero(risk > cap)
+        low = np.flatnonzero(risk <= cap)
         if not len(low):
             rows.append((name, seed, inflation, goal, None))
             continue
         single = np.array([x.mean() for x in f.rule(e, *RULES[low[fuel[low].argmin()]])])
-        w = (cap - risk[low])[:, None] / (risk[high][None] - risk[low][:, None])
-        mixed = fuel[low][:, None] * (1 - w) + fuel[high][None] * w
-        i, j = np.unravel_index(mixed.argmin(), mixed.shape)
-        a, b = (np.array([x.mean() for x in f.rule(e, *RULES[r])]) for r in (low[i], high[j]))
-        values = {"rule": single, "two rules": (1 - w[i, j]) * a + w[i, j] * b}
+        i, j, w = cheapest_mix(fuel, risk, cap)
+        a, b = (np.array([x.mean() for x in f.rule(e, *RULES[r])]) for r in (i, j))
+        values = {"rule": single, "two rules": (1 - w) * a + w * b}
         for state in ("dilution", "cost"):
             values[f"MDP+{state}"] = fit(q, state, [(everything[0], cap)])(e, everything)
         rows.append((name, seed, inflation, goal, {key: v / unit for key, v in values.items()}))
@@ -125,12 +135,52 @@ def across_k(seed):
     return {label: v / out["1"][0] for label, v in out.items()}
 
 
+def reach_cap(job):
+    """Per setting: the lowest worst-case risk over the three k, relative to the cap, and how many
+    rules meet the cap. Risk only: the fuel of these rules is part of H1."""
+    name, seed = job
+    f.start = start
+    data = f.events({"G-A": f.path_a, "G-B": f.path_b}[name], 150_000, seed)
+    cap = f.rule(f.observe(*data, 1.0), *RULES[REFERENCE])[1].mean()
+    out = {}
+    for goal in GOALS:
+        # Inflation c at scale k is the plain rule at c * k, so 7 scales cover all 15 pairs.
+        risk = [scan(f.observe(*data, 2 ** (i / 2), goal))[1] / cap for i in range(-2, 5)]
+        for i in range(5):
+            worst = np.max(risk[i : i + 3], 0)
+            out[2 ** (i / 2), goal] = worst.min(), (worst <= 1).sum()
+    return name, seed, out
+
+
+def equal_risk(seed):
+    """Fuel of one set of rules relative to another at k = 1 (G-A), as tuned and moved to the cap.
+
+    The first set is tuned to the cap, and to 1.06 times the cap to imitate a side that takes
+    more risk than it should."""
+    f.start = start
+    cap = f.rule(f.observe(*f.events(f.path_a, 250_000, 7100), 1.0), *RULES[REFERENCE])[1].mean()
+    tuning, test = (f.events(f.path_a, 150_000, seed + i) for i in (0, 1))
+
+    def fuel(inflation, goal, target):
+        q, e = f.observe(*tuning, inflation, goal), f.observe(*test, inflation, goal)
+        i, j, w = cheapest_mix(*scan(q), target)
+        a, b = (np.array([x.mean() for x in f.rule(e, *RULES[r])]) for r in (i, j))
+        moved = (cap - a[1]) / (b[1] - a[1])
+        return np.array([a[0] + share * (b[0] - a[0]) for share in (w, moved)])
+
+    other = fuel(1.0, f.GOAL, cap)
+    return [fuel(1.41, 3e-5, factor * cap) / other for factor in (1, 1.06)]
+
+
 def main() -> None:
     with ProcessPoolExecutor(6) as pool:
         first = [
             pool.submit(equal_freedoms, j) for j in itertools.product(("G-A", "G-B"), (501, 511))
         ]
         second = [pool.submit(across_k, seed) for seed in (951, 961)]
+        jobs = (("G-A", 7001), ("G-A", 7011), ("G-A", 7041), ("G-B", 7051))
+        third = [pool.submit(reach_cap, job) for job in jobs]
+        fourth = [pool.submit(equal_risk, seed) for seed in range(7111, 7211, 10)]
         print("k = 1: fuel relative to the reference rule / risk relative to the cap")
         for name, seed, inflation, goal, values in itertools.chain(*(x.result() for x in first)):
             cells = [f"{key} {v[0]:.2f}/{v[1]:.2f}" for key, v in (values or {}).items()]
@@ -139,12 +189,23 @@ def main() -> None:
                 "  ".join(cells) or "no rule",
             )
         runs = [x.result() for x in second]
+        reach, equal = [x.result() for x in third], np.array([x.result() for x in fourth])
     print("tuned at k = 1, run at other k (G-A): fuel / risk relative to the best rule at k = 1")
     for label in SCALES:
         mean = np.mean([r[label] for r in runs], 0)
         names = ("best rule", "sigma x1.41, 1.6e-4, goal 3e-5", "MDP+dilution")
         cells = [f"{n} {v[0]:.2f}/{v[1]:.2f}" for n, v in zip(names, mean, strict=True)]
         print(f"  k = {label}:", "  ".join(cells))
+    print("one rule at k = 0.5, 0.71 and 1: lowest worst-case risk / cap (rules that meet the cap)")
+    for name, seed, out in reach:
+        for (inflation, goal), (lowest, count) in out.items():
+            print(f"  {name} {seed} sigma x{inflation:.2f} goal {goal:.1e}: {lowest:.2f} ({count})")
+    print("fuel ratio of two sets of rules at k = 1, mean and SD over 10 seed pairs")
+    for i, target in enumerate(("both tuned to the cap", "first set tuned to 1.06 times the cap")):
+        for j, how in enumerate(("as tuned", "at equal risk")):
+            print(
+                f"  {target}, {how}: {equal[:, i, j].mean():.4f} {equal[:, i, j].std(ddof=1):.4f}"
+            )
 
 
 if __name__ == "__main__":

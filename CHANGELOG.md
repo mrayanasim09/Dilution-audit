@@ -10,7 +10,7 @@ All notable changes to this project are documented here. The format follows
 - `dilution_audit.pc`: 2D Pc in the encounter plane (circle, square, equal-area square), CARA-style covariance remediation, maximum Pc over covariance scale, signed dilution coordinate, Monte Carlo Pc with standard error.
 - G1 fixture from NASA CARA_Analysis_Tools (11 Alfano 2009 cases and the Omitron case) and its build script; G2 agreement tests against pyrmathconjunction and keepout-ca (`[oracle]` extra, separate CI job); G3 Monte Carlo agreement and property tests.
 - `pc_circle_many`, `max_pc_over_scale_many` and `dilution_coordinate_many` for many events at once.
-- New study design (decision 0006): one hypothesis on how close a tuned rule comes to the MDP, and a split of the added risk into decision error and burn-size error. The pre-registration draft is rewritten to match.
+- New study design (decision 0006): one hypothesis on how close a tuned rule comes to the MDP, and a split of the added risk into decision error and burn-size error. The pre-registration draft is rewritten to match, and compares fuel at equal risk.
 - `scripts/check_kelvins.py` compares the short axis of the generator with Kelvins. The long axis and the axis ratio are now drawn together.
 - Design review (decision 0006), and `scripts/design_review.py`, which reproduces its tables.
 - `scripts/feasibility.py`: reproduces the feasibility run of decision 0005.
@@ -23,6 +23,7 @@ All notable changes to this project are documented here. The format follows
 - Pre-registration draft (`prereg/HYPOTHESES.md`), roadmap with validation gates, decision records.
 
 ### Fixed
+- `pc_circle_many`, `max_pc_over_scale_many` and `dilution_coordinate_many` raise `ValueError` for a miss vector or covariance without an event dimension. A flat miss vector was read as two events.
 - `pc_monte_carlo` raises `ValueError` for fewer than one sample. Before, zero samples divided by zero and a negative number returned a Pc of 0.
 - `scripts/feasibility.py` no longer lets the adaptive policy stop monitoring with a burn of size zero, and chooses its risk weight by the reported regime. The table in decision 0005 is corrected.
 - `pc_circle_many` and `max_pc_over_scale_many` accept one miss vector with many covariances. Before, the second raised `IndexError`.

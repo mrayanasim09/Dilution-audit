@@ -42,4 +42,4 @@ The numbers in the table at the top come from the first proposed population, and
 | Risk ratio, robust regime, k = 0.5 | 0.91 | 0.91 |
 | Risk of B* at k = 0.5 relative to k = 1, diluted and robust | ×29 and ×20 | ×17 and ×12 |
 
-These are not results. They were not used to change the hypotheses, the margins or any generator value.
+These are not results. No generator value was changed because of them. The hypotheses were changed later: [0006](0006-design-review.md) used the robust risk ratios above to judge that H2 was already decided, and replaced H1 to H3.
