@@ -6,24 +6,39 @@ on:
   pull_request:
 
 jobs:
-  test:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-        python-version: ["3.11", "3.12", "3.13"]
+  lint:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: "3.11"
       - name: Install
         run: python -m pip install -e ".[dev]"
       - name: Lint
         run: ruff check . && ruff format --check .
       - name: Type-check
         run: mypy
+
+  test:
+    # Installs [test], not [dev]: on 3.12+ the type stubs in [dev] make pip pick a numpy pre-release.
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python-version: ["3.11", "3.12", "3.13"]
+        include:
+          # One macOS job only: GitHub cancels jobs that wait 15 minutes for a macOS machine.
+          - os: macos-latest
+            python-version: "3.13"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install
+        run: python -m pip install -e ".[test]"
       - name: Fast tests
         run: pytest -m "not slow" --cov=dilution_audit --cov-report=term-missing
 
@@ -36,7 +51,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install
-        run: python -m pip install -e ".[dev,oracle]"
+        run: python -m pip install -e ".[test,oracle]"
       - name: Check that both oracles load (the tests skip if one is missing)
         run: python -c "import keepout, pyrmathconjunction"
       - name: Oracle tests

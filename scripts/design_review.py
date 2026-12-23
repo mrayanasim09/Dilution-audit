@@ -32,84 +32,17 @@ def start(rng, n):
     return f.log_uniform(rng, 5, 48, n)[:, None, None] ** 2 * np.eye(2), secondary
 
 
-def quad(w, x):
-    return np.einsum("nki,nkij,nkj->nk", x, w, x)
-
-
-def observe(miss, cov, hbr, k, goal=f.GOAL):
-    """As feasibility.observe, for a scale k per axis and a free burn goal."""
-
-    def terms(scale):
-        s = np.broadcast_to(np.asarray(scale, float), (2,))
-        c = cov * np.outer(s, s) + (hbr**2 / 4)[:, None, None, None] * np.eye(2)
-        return np.linalg.inv(c), hbr[:, None] ** 2 / (2 * np.sqrt(np.linalg.det(c)))
-
-    (w, peak), (w_true, peak_true) = terms(k), terms(1.0)
-    d2 = quad(w, miss)
-    a, b = w[..., 0, 0], np.einsum("nki,nki->nk", w[..., 0, :], miss)
-    c = d2 - 2 * np.log(np.maximum(peak / goal, 1))
-    root = np.sqrt(np.maximum(b * b - a * c, 0))
-    right, left = (-b + root) / a, (-b - root) / a
-    move = np.where(c >= 0, 0, np.where(np.abs(right) < np.abs(left), right, left))
-    after = miss.copy()
-    after[..., 0] += move
-    d2_true = quad(w_true, miss)
-    burned = np.minimum(peak_true * np.exp(-quad(w_true, after) / 2), 1)
-    return {
-        "pc": np.minimum(peak * np.exp(-d2 / 2), 1),
-        "s": 0.5 * np.log10(2 / np.maximum(d2, 1e-6)),
-        "fuel": np.abs(move) / f.HOURS,
-        "risk_burn": burned,
-        "risk_wait": np.minimum(peak_true[:, -1] * np.exp(-d2_true[:, -1] / 2), 1),
-        "diluted": d2[:, 0] < 2,
-        "zero": move == 0,
-    }
-
-
-def subset(q, mask):
-    return {key: v[mask] for key, v in q.items()}
-
-
-def rule(q, cutoff, threshold):
-    return f.outcome(q, (q["pc"] >= threshold) & (cutoff >= f.HOURS) & ~q["zero"])
-
-
 def scan(q):
-    return np.array([[x.mean() for x in rule(q, *r)] for r in RULES]).T
+    return np.array([[x.mean() for x in f.rule(q, *r)] for r in RULES]).T
 
 
 # ------------------------------------------------------------------ MDP
 
 
-def pc_bucket(q):
-    return np.clip(((np.log10(np.maximum(q["pc"], 1e-9)) + 9) * 5).astype(int), 0, 44)
-
-
 def buckets(q, state, edges):
     if state == "dilution":
-        return pc_bucket(q) * 8 + np.digitize(q["s"], [-0.6, -0.3, -0.15, 0, 0.15, 0.3, 0.6])
-    return pc_bucket(q) * 12 + np.digitize(np.log10(np.maximum(q["fuel"], 1e-9)), edges)
-
-
-def train(q, fine, coarse, repeat, weight):
-    """Backward induction; thin buckets fall back on the coarse Pc bucket."""
-    policy = np.zeros((45 * repeat, len(f.HOURS)), bool)
-    cost, ok = weight * q["risk_wait"], ~q["zero"]
-    for i in reversed(range(len(f.HOURS))):
-        burn = q["fuel"][:, i] + weight * q["risk_burn"][:, i]
-        gain = np.where(ok[:, i], burn - cost, 0)
-        x, y = coarse[:, i], fine[:, i]
-        fallback = np.where(
-            np.bincount(x, minlength=45) >= 200, np.bincount(x, gain, 45) < 0, np.arange(45) >= 25
-        )
-        size = 45 * repeat
-        policy[:, i] = np.where(
-            np.bincount(y, minlength=size) >= 100,
-            np.bincount(y, gain, size) < 0,
-            np.repeat(fallback, repeat),
-        )
-        cost = np.where(policy[y, i] & ok[:, i], burn, cost)
-    return policy
+        return f.bins(q, True)
+    return f.bins(q, False) * 12 + np.digitize(np.log10(np.maximum(q["fuel"], 1e-9)), edges)
 
 
 def fit(q, state, targets):
@@ -118,36 +51,19 @@ def fit(q, state, targets):
     edges = np.r_[-8, np.quantile(np.log10(used), np.linspace(0, 1, 12)[1:-1])]
     repeat = {"dilution": 8, "cost": 12}[state]
 
-    def act(part, policy):
-        go = policy[buckets(part, state, edges), np.arange(len(f.HOURS))]
-        return f.outcome(part, go & ~part["zero"])
-
     models = []
     for mask, target in targets:
-        part = subset(q, mask)
-        fine, coarse = buckets(part, state, edges), pc_bucket(part)
-
-        def at(x, part=part, fine=fine, coarse=coarse):
-            policy = train(part, fine, coarse, repeat, 10**x)
-            return policy, act(part, policy)[1].mean()
-
-        low, high = 1.0, 11.0
-        (p_a, r_a), (p_b, r_b) = at(low), at(high)
-        for _ in range(13):
-            mid = (low + high) / 2
-            p, r = at(mid)
-            if r > target:
-                low, p_a, r_a = mid, p, r
-            else:
-                high, p_b, r_b = mid, p, r
-        models.append((p_a, p_b, float(np.clip((target - r_b) / (r_a - r_b), 0, 1))))
+        part = f.subset(q, mask)
+        fine, coarse = buckets(part, state, edges), f.bins(part, False)
+        models.append(f.match_risk(part, fine, coarse, repeat, target, 1.0, 11.0, 13, 100))
 
     def apply(new, masks):
         """Mean fuel and risk over all events."""
         total = np.zeros(2)
         for mask, (p_a, p_b, w) in zip(masks, models, strict=True):
-            part = subset(new, mask)
-            a, b = (np.array([x.sum() for x in act(part, p)]) for p in (p_a, p_b))
+            part = f.subset(new, mask)
+            fine = buckets(part, state, edges)
+            a, b = (np.array([x.sum() for x in f.act(part, p, fine)]) for p in (p_a, p_b))
             total += w * a + (1 - w) * b
         return total / len(new["pc"])
 
@@ -164,21 +80,21 @@ def equal_freedoms(job):
     path, n = {"G-A": f.path_a, "G-B": f.path_b}[name], 200_000
     tuning, test = f.events(path, n, seed), f.events(path, n, seed + 1)
     everything = [np.ones(n, bool)]
-    cap, cap_test = (rule(observe(*x, 1.0), *RULES[REFERENCE])[1].mean() for x in (tuning, test))
-    unit, rows = None, []
+    reference = [f.rule(f.observe(*x, 1.0), *RULES[REFERENCE]) for x in (tuning, test)]
+    cap, unit = reference[0][1].mean(), np.array([x.mean() for x in reference[1]])
+    rows = []
     for inflation, goal in SETTINGS:
-        q, e = observe(*tuning, inflation, goal), observe(*test, inflation, goal)
+        q, e = f.observe(*tuning, inflation, goal), f.observe(*test, inflation, goal)
         fuel, risk = scan(q)
         low, high = np.flatnonzero(risk <= cap), np.flatnonzero(risk > cap)
         if not len(low):
             rows.append((name, seed, inflation, goal, None))
             continue
-        single = np.array([x.mean() for x in rule(e, *RULES[low[fuel[low].argmin()]])])
-        unit = np.array([single[0], cap_test]) if unit is None else unit
+        single = np.array([x.mean() for x in f.rule(e, *RULES[low[fuel[low].argmin()]])])
         w = (cap - risk[low])[:, None] / (risk[high][None] - risk[low][:, None])
         mixed = fuel[low][:, None] * (1 - w) + fuel[high][None] * w
         i, j = np.unravel_index(mixed.argmin(), mixed.shape)
-        a, b = (np.array([x.mean() for x in rule(e, *RULES[r])]) for r in (low[i], high[j]))
+        a, b = (np.array([x.mean() for x in f.rule(e, *RULES[r])]) for r in (low[i], high[j]))
         values = {"rule": single, "two rules": (1 - w[i, j]) * a + w[i, j] * b}
         for state in ("dilution", "cost"):
             values[f"MDP+{state}"] = fit(q, state, [(everything[0], cap)])(e, everything)
@@ -190,19 +106,19 @@ def across_k(seed):
     """Policies tuned at k = 1 and run at other k (G-A), relative to the best rule at k = 1."""
     f.start = start
     tuning, test = f.events(f.path_a, 250_000, seed), f.events(f.path_a, 250_000, seed + 1)
-    q = observe(*tuning, 1.0)
+    q = f.observe(*tuning, 1.0)
     fuel, risk = scan(q)
     best = RULES[np.where(risk <= risk[REFERENCE] * (1 + 1e-12), fuel, np.inf).argmin()]
-    matched = rule(q, *best)[1]
+    matched = f.rule(q, *best)[1]
     masks = (q["diluted"], ~q["diluted"])
     mdp = fit(q, "dilution", [(m, matched[m].mean()) for m in masks])
     out = {}
     for label, k in SCALES.items():
-        e = observe(*test, k)
-        wide = observe(*test, 1.41 * np.asarray(k), 3e-5)
+        e = f.observe(*test, k)
+        wide = f.observe(*test, 1.41 * np.asarray(k), 3e-5)
         out[label] = np.array([
-            [x.mean() for x in rule(e, *best)],
-            [x.mean() for x in rule(wide, 24.0, f.THRESHOLDS[12])],
+            [x.mean() for x in f.rule(e, *best)],
+            [x.mean() for x in f.rule(wide, 24.0, f.THRESHOLDS[12])],
             mdp(e, (e["diluted"], ~e["diluted"])),
         ])  # fmt: skip
     return {label: v / out["1"][0] for label, v in out.items()}

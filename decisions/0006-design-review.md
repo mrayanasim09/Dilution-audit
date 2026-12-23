@@ -9,13 +9,13 @@ An internal critical review tried to break the design before registration. Its e
 | Finding | Evidence |
 |---|---|
 | **Burn direction.** Section 8 gives the covariance a random angle to the burn. An along-track burn moves the miss along the secondary's long axis | The two objects' velocities project onto the same line of the encounter plane, because the plane is normal to their difference. In the Kelvins sample the angle is 0.33° (median) and 4.9° (95th percentile): `scripts/check_kelvins.py` |
-| **H2 is already decided** | The robust risk ratio was 1.36 to 1.54 at k = 1.41 and 2 in the feasibility runs (0005), against a margin of 1.10 |
+| **H2 is already decided** | The robust risk ratio was 1.14 to 1.25 at k = 1.41 and 2 in the feasibility runs (0005), against a margin of 1.10. It is clearest in G-B (1.24 to 1.25, standard error at most 0.02) |
 | **The verdict label misleads.** *Lost* can fire where the policy's own risk has fallen, and *holds* where it has grown about 20 times | Section 5.3 compares the two policies only with each other |
 | **The premise was too strong** | Kuhl et al., Table 4: the planner that saves 6% on safe encounters has a success rate of 0.982 against 1.0. Ferrara et al., Table 8: on historical data the trained policies used more propellant in total than the cut-off (0.71 to 0.74 against 0.61 kg) |
 | **Unequal freedoms.** Neither side could inflate sigma or change its burn goal | At k = 1 these two settings replace much of the apparent value of adaptivity (table below) |
 | **The MDP state has no burn cost** | At the fixed goal, burn cost in the state saves more than the dilution bucket |
 | **Part of the effect is algebra** | For a small target, the risk left after a burn is P(Gk²/P)^(k²), where P is the largest true Pc for that covariance and G the burn goal. No policy appears in it. It agrees with the exact Pc within 2% for k = 0.5 to 2 in `tests/test_pc_properties.py` |
-| **The feasibility script labels regimes by the true covariance at k ≠ 1** | Section 4 specifies the reported one. This affects the k ≠ 1 rows of the 0005 table |
+| **The feasibility script chose the policy by the true regime at k ≠ 1** | Section 4 specifies the reported one. Corrected in the script and in the 0005 table |
 
 Closest earlier work, to be cited and separated from this study: [Greco et al. 2021](https://conference.sdo.esoc.esa.int/node/17132) (a robust Bayesian agent that advises whether and when to maneuver, with possibly incorrect CDMs) and [Sánchez & Vasile 2023](https://doi.org/10.1016/j.asr.2022.09.023) (burns that are optimal for a whole family of scaled covariances). Neither abstract reports how sequential policies and tuned rules degrade when the covariance is wrong. The search was short, so this is "not found", not "does not exist".
 

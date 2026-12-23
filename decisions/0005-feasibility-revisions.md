@@ -29,16 +29,16 @@ It failed on the three covariance inputs and the shrink, and set them ([report](
 
 ## Feasibility on the final values
 
-The numbers in the table at the top come from the first proposed population, and their scripts were not kept. This run used the final values, after they were committed. It has 3 seed pairs of 250,000 events for each generator, uses the simplified Pc formula, and matches risk as in section 5.1. `scripts/feasibility.py` reproduces it. The first attempt did not match risk exactly in the diluted regime and was replaced; no design value changed. The table was corrected on 2026-12-24: the adaptive policy could make a burn of size zero and stop monitoring at no cost, which section 10 forbids. Most numbers moved by less than a point, but the saving at k = 0.5 fell from about 5% to about 0.5%. ± is one standard error over seed pairs.
+The numbers in the table at the top come from the first proposed population, and their scripts were not kept. This run used the final values, after they were committed. It has 3 seed pairs of 250,000 events for each generator, uses the simplified Pc formula, and matches risk as in section 5.1. `scripts/feasibility.py` reproduces it. The first attempt did not match risk exactly in the diluted regime and was replaced; no design value changed. The table was corrected on 2026-12-24 for two faults. The adaptive policy could make a burn of size zero and stop monitoring at no cost, which section 10 forbids. At k ≠ 1 its risk weight was chosen by the true regime instead of the reported one (section 4); this had raised the robust risk ratios at k = 1.41 and 2 to between 1.38 and 1.52. ± is one standard error over seed pairs.
 
 | | G-A | G-B |
 |---|---|---|
 | Best rule B* | 24 to 32 h, 1e-4 | 24 h, 1e-4 |
 | Saving at k = 1 | 5.4 ± 1.2% | 7.6 ± 1.0% |
-| Saving at k = 0.5 | 0.6 ± 0.4% | 0.4 ± 1.0% |
+| Saving at k = 0.5 | 3.6 ± 1.5% | 7.0 ± 1.0% |
 | Saving without the dilution bucket | 1.3 ± 0.7% | 1.0 ± 0.8% |
 | S(diluted) − S(robust) at k = 1, points | −2.9 ± 1.4 | −7.3 ± 2.7 |
-| Risk ratio, robust regime, k = 1.41 and 2 | 1.36 and 1.46 | 1.40 and 1.54 |
+| Risk ratio, robust regime, k = 1.41 and 2 | 1.18 and 1.14 | 1.25 and 1.24 |
 | Risk ratio, robust regime, k = 0.5 | 0.91 | 0.91 |
 | Risk of B* at k = 0.5 relative to k = 1, diluted and robust | ×29 and ×20 | ×17 and ×12 |
 

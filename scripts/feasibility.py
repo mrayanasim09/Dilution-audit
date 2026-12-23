@@ -106,11 +106,13 @@ def events(path, n, seed):
     return miss, cov, hbr
 
 
-def observe(miss, cov, hbr, k):
-    """What a policy sees at scale k, and what a burn at each epoch costs and leaves (true risk)."""
+def observe(miss, cov, hbr, k, goal=GOAL):
+    """What a policy sees at scale k (a number, or one per axis), and what a burn at each epoch
+    costs and leaves (true risk)."""
 
     def terms(scale):
-        g = scale * scale * cov + (hbr**2 / 4)[:, None, None, None] * np.eye(2)
+        s = np.broadcast_to(np.asarray(scale, float), (2,))
+        g = np.outer(s, s) * cov + (hbr**2 / 4)[:, None, None, None] * np.eye(2)
         return np.linalg.inv(g), hbr[:, None] ** 2 / (2 * np.sqrt(np.linalg.det(g)))
 
     def quad(w, x):
@@ -118,9 +120,9 @@ def observe(miss, cov, hbr, k):
 
     (w, peak), (w_true, peak_true) = terms(k), terms(1.0)
     d2 = quad(w, miss)
-    # Smallest move along x that brings the reported Pc down to GOAL.
+    # Smallest move along x that brings the reported Pc down to the goal.
     a, b = w[..., 0, 0], np.einsum("nki,nki->nk", w[..., 0, :], miss)
-    c = d2 - 2 * np.log(np.maximum(peak / GOAL, 1))
+    c = d2 - 2 * np.log(np.maximum(peak / goal, 1))
     root = np.sqrt(np.maximum(b * b - a * c, 0))
     right, left = (-b + root) / a, (-b - root) / a
     move = np.where(c >= 0, 0, np.where(abs(right) < abs(left), right, left))
@@ -133,8 +135,8 @@ def observe(miss, cov, hbr, k):
         "fuel": abs(move) / HOURS,
         "risk_burn": np.minimum(peak_true * np.exp(-quad(w_true, after) / 2), 1),
         "risk_wait": np.minimum(peak_true[:, -1] * np.exp(-d2_true[:, -1] / 2), 1),
-        "diluted": d2_true[:, 0] < 2,
-        "zero": move == 0,  # reported Pc already at or below GOAL: no burn allowed
+        "diluted": d2[:, 0] < 2,  # reported: the label a policy sees. At k = 1 it is the true one
+        "zero": move == 0,  # reported Pc already at or below the goal: no burn allowed
     }
 
 
@@ -149,7 +151,7 @@ def outcome(q, stop):
 
 
 def rule(q, cutoff, threshold):
-    return outcome(q, (q["pc"] >= threshold) & (cutoff >= HOURS))
+    return outcome(q, (q["pc"] >= threshold) & (cutoff >= HOURS) & ~q["zero"])
 
 
 def bins(q, use_dilution):
@@ -159,54 +161,53 @@ def bins(q, use_dilution):
     return b
 
 
-def train(q, weight, use_dilution):
+def train(q, fine, coarse, repeat, weight, min_bin=MIN_BIN):
     """Backward induction on bins. Sparse bins use the Pc-only decision, then Pc >= 1e-4."""
-    b, b0 = bins(q, use_dilution), bins(q, False)
-    k = 8 if use_dilution else 1
-    policy = np.zeros((45 * k, len(HOURS)), bool)
-    cost = weight * q["risk_wait"].copy()
-    for i in range(len(HOURS) - 1, -1, -1):
+    size = 45 * repeat
+    policy = np.zeros((size, len(HOURS)), bool)
+    cost = weight * q["risk_wait"]
+    for i in reversed(range(len(HOURS))):
         burn = q["fuel"][:, i] + weight * q["risk_burn"][:, i]
         ok = ~q["zero"][:, i]
-        diff = np.where(ok, burn - cost, 0)
-        coarse = np.where(
-            np.bincount(b0[:, i], minlength=45) >= MIN_BIN,
-            np.bincount(b0[:, i], diff, 45) < 0,
+        gain = np.where(ok, burn - cost, 0)
+        x, y = coarse[:, i], fine[:, i]
+        fallback = np.where(
+            np.bincount(x, minlength=45) >= MIN_BIN,
+            np.bincount(x, gain, 45) < 0,
             np.arange(45) >= 25,
         )
         policy[:, i] = np.where(
-            np.bincount(b[:, i], minlength=45 * k) >= MIN_BIN,
-            np.bincount(b[:, i], diff, 45 * k) < 0,
-            np.repeat(coarse, k),
+            np.bincount(y, minlength=size) >= min_bin,
+            np.bincount(y, gain, size) < 0,
+            np.repeat(fallback, repeat),
         )
-        cost = np.where(policy[b[:, i], i] & ok, burn, cost)
+        cost = np.where(policy[y, i] & ok, burn, cost)
     return policy
 
 
-def adaptive(q, policy, use_dilution):
-    return outcome(q, policy[bins(q, use_dilution), np.arange(len(HOURS))] & ~q["zero"])
+def act(q, policy, fine):
+    return outcome(q, policy[fine, np.arange(len(HOURS))] & ~q["zero"])
 
 
 def subset(q, mask):
     return {name: v[mask] for name, v in q.items()}
 
 
-def match_risk(q, use_dilution, target):
+def match_risk(q, fine, coarse, repeat, target, low=2.0, high=10.0, steps=14, min_bin=MIN_BIN):
     """Two neighbouring risk weights around the target, and their average that hits it."""
 
     def at(log_weight):
-        policy = train(q, 10**log_weight, use_dilution)
-        return policy, adaptive(q, policy, use_dilution)[1].mean()
+        policy = train(q, fine, coarse, repeat, 10**log_weight, min_bin)
+        return policy, act(q, policy, fine)[1].mean()
 
-    a, b = 2.0, 10.0
-    (p_a, r_a), (p_b, r_b) = at(a), at(b)
-    for _ in range(14):
-        c = (a + b) / 2
-        p, r = at(c)
+    (p_a, r_a), (p_b, r_b) = at(low), at(high)
+    for _ in range(steps):
+        middle = (low + high) / 2
+        p, r = at(middle)
         if r > target:
-            a, p_a, r_a = c, p, r
+            low, p_a, r_a = middle, p, r
         else:
-            b, p_b, r_b = c, p, r
+            high, p_b, r_b = middle, p, r
     return p_a, p_b, float(np.clip((target - r_b) / (r_a - r_b), 0, 1))
 
 
@@ -229,17 +230,20 @@ def run(job):
     everything = np.ones(EVENTS, bool)
     out = {"best": rules[best], "shrink": np.median(shrink)}
     for use_dilution in (False, True):
-        matched = [
-            match_risk(subset(tuning, mask), use_dilution, scores[best][1][mask].mean())
-            for mask in (tuning["diluted"], ~tuning["diluted"])
-        ]
+        matched = []
+        for mask in (tuning["diluted"], ~tuning["diluted"]):
+            part = subset(tuning, mask)
+            fine, repeat = bins(part, use_dilution), 8 if use_dilution else 1
+            target = scores[best][1][mask].mean()
+            matched.append(match_risk(part, fine, bins(part, False), repeat, target))
         for k in (0.5, 1.0, 1.41, 2.0) if use_dilution else (1.0,):
             q = observe(*data, k)
             f0, r0 = rule(q, *rules[best])
             f1, r1 = np.empty(EVENTS), np.empty(EVENTS)
-            for mask, (p_a, p_b, w) in zip((diluted, ~diluted), matched, strict=True):
+            for mask, (p_a, p_b, w) in zip((q["diluted"], ~q["diluted"]), matched, strict=True):
                 part = subset(q, mask)
-                (fa, ra), (fb, rb) = (adaptive(part, p, use_dilution) for p in (p_a, p_b))
+                fine = bins(part, use_dilution)
+                (fa, ra), (fb, rb) = (act(part, p, fine) for p in (p_a, p_b))
                 f1[mask], r1[mask] = w * fa + (1 - w) * fb, w * ra + (1 - w) * rb
             groups = (everything, diluted, ~diluted)
             out[use_dilution, k] = [

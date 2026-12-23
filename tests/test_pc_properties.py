@@ -39,6 +39,7 @@ def test_monte_carlo_agrees_with_analytic_within_3se(
     m, c = np.array(miss), np.array(cov)
     exact = pc_circle(m, c, hbr)
     est, se = pc_monte_carlo(m, c, hbr, n_samples=n, rng=np.random.default_rng(12345))
+    assert se == pytest.approx(np.sqrt(exact * (1 - exact) / n), rel=0.1)
     assert abs(est - exact) <= 3 * se, (est, exact, se)
 
 
@@ -207,6 +208,15 @@ def test_square_axes_do_not_depend_on_being_exactly_at_tca() -> None:
     assert far == pytest.approx(at_tca, rel=1e-6)
 
 
+def test_near_direct_hit_far_from_tca() -> None:
+    v = np.array([4100.0, -5200.0, 3300.0])
+    miss = np.cross(v, [1.0, 2.0, 3.0])
+    miss *= 0.002 / np.linalg.norm(miss)
+    cov, zero = np.diag([1.0, 1e4, 1e6]), np.zeros((3, 3))
+    at_tca, far = (pc2d(miss + t * v, v, cov, [0] * 3, [0] * 3, zero, 20.0) for t in (0.0, 5000.0))
+    assert far == pytest.approx(at_tca, rel=1e-6)
+
+
 def test_direct_hit_has_a_finite_pc() -> None:
     r, cov, hbr = np.array([7000.0, 0.0, 0.0]), np.eye(3) * 0.01**2, 0.02
     pc = pc2d(r, np.array([0, 7.5, 0]), cov, r, np.array([0, 0, 7.5]), cov, hbr)
@@ -256,8 +266,17 @@ def _kelvins_like(n: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 def test_many_events_match_one_at_a_time() -> None:
     miss, cov, hbr = _kelvins_like(200)
+    # One covariance so thin that it is clipped, with the miss at the edge of the disc.
+    miss = np.vstack([miss, [19.999, 1.0]])
+    cov, hbr = np.concatenate([cov, [np.diag([1e-6, 100.0])]]), np.append(hbr, 20.0)
     one = [pc_2d_plane(m, c, h) for m, c, h in zip(miss, cov, hbr, strict=True)]
     assert pc_circle_many(miss, cov, hbr) == pytest.approx(one, rel=1e-9)
+
+
+def test_one_miss_with_many_covariances() -> None:
+    miss, covs = [30.0, 1.0], np.eye(2) * np.array([50.0, 100.0, 200.0])[:, None, None]
+    one = [max_pc_over_scale(miss, c, 10.0) for c in covs]
+    assert np.transpose(max_pc_over_scale_many([miss], covs, 10.0)) == pytest.approx(np.array(one))
 
 
 def test_max_pc_is_a_maximum() -> None:
