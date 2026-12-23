@@ -10,10 +10,13 @@ from scipy.special import ndtr
 
 from dilution_audit.pc import (
     dilution_coordinate,
+    dilution_coordinate_many,
     max_pc_over_scale,
+    max_pc_over_scale_many,
     pc2d,
     pc_2d_plane,
     pc_circle,
+    pc_circle_many,
     pc_monte_carlo,
 )
 
@@ -21,19 +24,21 @@ from dilution_audit.pc import (
 
 
 @pytest.mark.parametrize(
-    ("miss", "cov", "hbr"),
+    ("miss", "cov", "hbr", "n"),
     [
-        ((10.0, 5.0), ((100.0, 30.0), (30.0, 50.0)), 8.0),  # Pc ~ 0.2
-        ((40.0, -10.0), ((400.0, 0.0), (0.0, 100.0)), 10.0),  # Pc ~ 0.05
-        ((150.0, 0.0), ((2500.0, -800.0), (-800.0, 900.0)), 20.0),  # Pc ~ 0.01
+        ((10.0, 5.0), ((100.0, 30.0), (30.0, 50.0)), 8.0, 400_000),  # Pc ~ 0.2
+        ((40.0, -10.0), ((400.0, 0.0), (0.0, 100.0)), 10.0, 400_000),  # Pc ~ 0.05
+        ((150.0, 0.0), ((2500.0, -800.0), (-800.0, 900.0)), 20.0, 400_000),  # Pc ~ 0.01
+        # Median ESA Kelvins shape: sigma 5.3 km by 0.11 km. Pc ~ 1e-4.
+        ((3000.0, 90.0), ((28.1e6, 0.0), (0.0, 12100.0)), 15.0, 8_000_000),
     ],
 )
 def test_monte_carlo_agrees_with_analytic_within_3se(
-    miss: tuple[float, float], cov: tuple[tuple[float, float], ...], hbr: float
+    miss: tuple[float, float], cov: tuple[tuple[float, float], ...], hbr: float, n: int
 ) -> None:
     m, c = np.array(miss), np.array(cov)
     exact = pc_circle(m, c, hbr)
-    est, se = pc_monte_carlo(m, c, hbr, n_samples=400_000, rng=np.random.default_rng(12345))
+    est, se = pc_monte_carlo(m, c, hbr, n_samples=n, rng=np.random.default_rng(12345))
     assert abs(est - exact) <= 3 * se, (est, exact, se)
 
 
@@ -169,6 +174,25 @@ def test_bad_inputs_raise_instead_of_looking_safe(
             call()
 
 
+@pytest.mark.parametrize(
+    ("cov", "message"),
+    [
+        ([[400.0, 390.0], [0.0, 400.0]], "symmetric"),  # only the upper half filled in
+        ([[-1e6, 0.0], [0.0, 100.0]], "positive definite"),  # wrong sign, not rounding
+    ],
+)
+def test_wrong_covariances_raise(cov: list[list[float]], message: str) -> None:
+    for call in (pc_2d_plane, max_pc_over_scale):
+        with pytest.raises(ValueError, match=message):
+            call([30.0, 30.0], cov, 10.0)
+
+
+def test_half_filled_3d_covariance_raises() -> None:
+    r, cov = np.array([7e6, 0.0, 0.0]), np.triu(np.full((3, 3), 50.0) + np.eye(3) * 50.0)
+    with pytest.raises(ValueError, match="symmetric"):
+        pc2d(r, [0, 7500, 0], cov, r + 10.0, [0, 0, 7500], np.eye(3), 20.0)
+
+
 def test_dilution_needs_a_positive_hard_body_radius() -> None:
     with pytest.raises(ValueError, match="hard-body radius"):
         dilution_coordinate([5.0, 3.0], np.eye(2), 0.0)
@@ -217,3 +241,34 @@ def test_dilution_sign() -> None:
     s_small = dilution_coordinate(m, base * alpha_star / 10, r)
     assert s_big == pytest.approx(0.5, abs=1e-3)
     assert s_small == pytest.approx(-0.5, abs=1e-3)
+
+
+def _kelvins_like(n: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    rng = np.random.default_rng(3)
+    long = 10 ** rng.uniform(np.log10(370), np.log10(75_000), n)
+    short = long * 10 ** rng.uniform(np.log10(0.0017), np.log10(0.19), n)
+    cov = np.array([_cov(*x) for x in zip(long, short, rng.uniform(0, np.pi, n), strict=True)])
+    cov += np.eye(2) * rng.uniform(5, 48, n)[:, None, None] ** 2
+    miss = np.einsum("nij,nj->ni", np.linalg.cholesky(cov), rng.normal(size=(n, 2)) * 1.5)
+    miss[::5] *= (rng.uniform(1.0, 1.1, n) * 15.0 / np.linalg.norm(miss, axis=1))[::5, None]
+    return miss, cov, rng.uniform(10, 20, n)
+
+
+def test_many_events_match_one_at_a_time() -> None:
+    miss, cov, hbr = _kelvins_like(200)
+    one = [pc_2d_plane(m, c, h) for m, c, h in zip(miss, cov, hbr, strict=True)]
+    assert pc_circle_many(miss, cov, hbr) == pytest.approx(one, rel=1e-9)
+
+
+def test_max_pc_is_a_maximum() -> None:
+    miss, cov, hbr = _kelvins_like(200)
+    alpha, pc_max = max_pc_over_scale_many(miss, cov, hbr)
+    inside = np.linalg.norm(miss, axis=1) < hbr
+    assert inside.any()
+    assert np.all(alpha[inside] == 0.0)
+    assert np.all(np.isposinf(dilution_coordinate_many(miss, cov, hbr)[inside]))
+    miss, cov, hbr, alpha, pc_max = (x[~inside] for x in (miss, cov, hbr, alpha, pc_max))
+    scale = alpha[:, None, None]
+    assert pc_circle_many(miss, cov * scale, hbr) == pytest.approx(pc_max, rel=1e-9)
+    for factor in (0.01, 0.9, 1.1, 100.0):
+        assert np.all(pc_circle_many(miss, cov * scale * factor, hbr) < pc_max)

@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from dilution_audit.pc import encounter_plane, pc2d, pc_circle
+from dilution_audit.pc import dilution_coordinate, encounter_plane, pc2d, pc_circle
 
 FIXTURE = json.loads((Path(__file__).parent / "data" / "cara_pc2d_cases.json").read_text())
 RTOL = FIXTURE["relative_tolerance"]
@@ -52,6 +52,7 @@ def test_non_positive_definite_case_is_remediated() -> None:
     with pytest.raises(ValueError, match="positive definite"):
         pc_circle(*encounter_plane(*args), c["hbr"])
     assert pc2d(*args, hbr=c["hbr"]) == pytest.approx(c["expected_pc"], abs=c["absolute_tolerance"])
+    assert np.isfinite(dilution_coordinate(*encounter_plane(*args), c["hbr"]))
 
 
 def test_invalid_shape_raises() -> None:

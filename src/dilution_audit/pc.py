@@ -27,7 +27,7 @@ from typing import Literal
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
-from scipy import integrate, optimize, special
+from scipy import integrate, special
 
 Shape = Literal["circle", "square", "square_equal_area"]
 FloatArray = NDArray[np.float64]
@@ -55,6 +55,7 @@ def encounter_plane(
     r = np.asarray(r1, dtype=float) - np.asarray(r2, dtype=float)
     v = np.asarray(v1, dtype=float) - np.asarray(v2, dtype=float)
     c = np.asarray(cov1, dtype=float)[:3, :3] + np.asarray(cov2, dtype=float)[:3, :3]
+    _check_symmetric(c)
 
     speed = np.linalg.norm(v)
     if speed == 0.0:
@@ -77,10 +78,36 @@ def encounter_plane(
 # ----------------------------------------------------------------------------- Pc
 
 
-def _check_inputs(miss: ArrayLike, cov2d: ArrayLike, hbr: float) -> None:
+def _check_symmetric(cov: FloatArray) -> None:
+    """A half-filled matrix would otherwise pass as a different covariance."""
+    gap = np.abs(cov - np.swapaxes(cov, -1, -2)).max(axis=(-2, -1))
+    if np.any(gap > 1e-9 * np.abs(cov).max(axis=(-2, -1))):
+        raise ValueError("covariance must be symmetric")
+
+
+def _check_inputs(miss: ArrayLike, cov2d: ArrayLike, hbr: ArrayLike) -> None:
     """A NaN Pc would compare as below any threshold, so bad inputs must raise."""
-    if not (np.isfinite(miss).all() and np.isfinite(cov2d).all() and 0.0 <= hbr < np.inf):
+    h = np.asarray(hbr, dtype=float)
+    if not (
+        np.isfinite(miss).all() and np.isfinite(cov2d).all() and np.all((h >= 0) & (h < np.inf))
+    ):
         raise ValueError("miss, cov2d and hbr must be finite, and hbr non-negative")
+    _check_symmetric(np.asarray(cov2d, dtype=float))
+
+
+def _principal_axes(cov2d: ArrayLike, floor: ArrayLike) -> tuple[FloatArray, FloatArray]:
+    """Eigenvalues (thin axis first) raised to ``floor``, and the axes as columns.
+
+    Clipping is for rounding errors only: a clearly negative eigenvalue is a wrong matrix.
+    """
+    vals, axes = np.linalg.eigh(np.asarray(cov2d, dtype=float))
+    # shortcut: 1e-6 is a judgement. NASA's non-PD case is at 1e-9; raise it if real CDMs exceed it.
+    if np.any(vals[..., 0] < -1e-6 * vals[..., 1]):
+        raise ValueError("cov2d must be positive definite")
+    vals = np.maximum(vals, np.asarray(floor, dtype=float)[..., None])
+    if not np.all(vals > 0.0):
+        raise ValueError("cov2d must be positive definite")
+    return vals, axes
 
 
 def _interval_prob(lo: float, hi: float) -> float:
@@ -104,10 +131,7 @@ def _integrate_normal(
     ``|u| < half_width(axes)`` and ``chord(u, axes)`` in ``w``. ``w`` is integrated exactly.
     Eigenvalues below ``floor`` are raised to it.
     """
-    vals, axes = np.linalg.eigh(np.asarray(cov2d, dtype=float))
-    vals = np.maximum(vals, floor)
-    if not np.all(vals > 0.0):
-        raise ValueError("cov2d must be positive definite")
+    vals, axes = _principal_axes(cov2d, floor)
     mu, mw = axes.T @ np.asarray(miss, dtype=float)
     su, sw = np.sqrt(vals)
     reach = half_width(axes)
@@ -186,7 +210,103 @@ def pc2d(
     return pc_2d_plane(miss, c, hbr, shape)
 
 
+# ----------------------------------------------------------------------------- many events at once
+
+_NODES, _WEIGHTS = np.polynomial.legendre.leggauss(64)
+
+
+def _circle_many(
+    miss: FloatArray, vals: FloatArray, hbr: FloatArray
+) -> tuple[FloatArray, FloatArray]:
+    """Pc for n events in principal axes, and E[squared Mahalanobis distance | collision]."""
+    mu, mw = miss[:, :1], np.abs(miss[:, 1:])
+    su, sw = np.sqrt(vals[:, :1]), np.sqrt(vals[:, 1:])
+    h = hbr[:, None]
+    # The part of the disc within 8.5 sigma of its point nearest to the miss along the thin axis.
+    near = np.clip(mu, -h, h)
+    lo = np.arcsin(np.clip((near - 8.5 * su) / h, -1.0, 1.0))
+    hi = np.arcsin(np.clip((near + 8.5 * su) / h, -1.0, 1.0))
+    theta = 0.5 * (hi + lo) + 0.5 * (hi - lo) * _NODES
+    chord = h * np.cos(theta)
+    z = (h * np.sin(theta) - mu) / su
+    weight = np.exp(-0.5 * z * z) / (su * _SQRT_2PI) * chord * 0.5 * (hi - lo) * _WEIGHTS
+    a, b = (-chord - mw) / sw, (chord - mw) / sw
+    inside = special.ndtr(b) - special.ndtr(a)
+    second = inside - (b * np.exp(-0.5 * b * b) - a * np.exp(-0.5 * a * a)) / _SQRT_2PI
+    pc = (weight * inside).sum(axis=1)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.minimum(pc, 1.0), (weight * (z * z * inside + second)).sum(axis=1) / pc
+
+
+def _to_principal(
+    miss: ArrayLike, cov2d: ArrayLike, hbr: ArrayLike
+) -> tuple[FloatArray, FloatArray, FloatArray]:
+    _check_inputs(miss, cov2d, hbr)
+    m = np.asarray(miss, dtype=float)
+    h = np.broadcast_to(np.asarray(hbr, dtype=float), m.shape[:1])
+    if np.any(h == 0.0):
+        raise ValueError("the hard-body radius must be positive")
+    vals, axes = _principal_axes(cov2d, (1e-4 * h) ** 2)
+    return np.einsum("nji,nj->ni", axes, m), vals, h
+
+
+def pc_circle_many(miss: ArrayLike, cov2d: ArrayLike, hbr: ArrayLike) -> FloatArray:
+    """``pc_2d_plane`` (circle) for n events: ``miss`` (n, 2), ``cov2d`` (n, 2, 2), ``hbr`` (n,).
+
+    Uses about 5 kB of memory per event, so pass large sets in chunks.
+    """
+    return _circle_many(*_to_principal(miss, cov2d, hbr))[0]
+
+
 # ----------------------------------------------------------------------------- max Pc, dilution
+
+
+def max_pc_over_scale_many(
+    miss: ArrayLike, cov2d: ArrayLike, hbr: ArrayLike
+) -> tuple[FloatArray, FloatArray]:
+    """``max_pc_over_scale`` for n events; shapes as in ``pc_circle_many``.
+
+    d(log Pc)/d(log alpha) = E[q | collision]/2 - 1, where q is the squared Mahalanobis distance
+    under alpha * C. So Pc peaks where that mean is 2, and alpha* lies between half the smallest
+    and half the largest q (under C) on the disc.
+    """
+    m, vals, h = _to_principal(miss, cov2d, hbr)
+    dist = np.linalg.norm(m, axis=1)
+    alpha, pc = np.zeros(len(m)), np.ones(len(m))
+    todo = np.flatnonzero(dist >= h)
+    m, vals, h, dist = m[todo], vals[todo], h[todo], dist[todo]
+    d, r = np.sqrt((m * m / vals).sum(axis=1)), h / np.sqrt(vals[:, 0])
+    hi = np.log(0.5 * (d + r) ** 2)
+    nearest = np.maximum(d - r, (dist - h) / np.sqrt(vals[:, 1]))
+    lo = np.log(np.maximum(0.5 * nearest**2, 1e-30 * np.exp(hi)))
+    f_lo, f_hi = np.full(len(m), np.nan), np.full(len(m), np.nan)
+    side = np.zeros(len(m))
+    # Regula falsi (Illinois), with bisection until both ends have a finite value.
+    for _ in range(200):
+        with np.errstate(invalid="ignore", divide="ignore"):
+            x = (lo * f_hi - hi * f_lo) / (f_hi - f_lo)
+        x = np.where((x > lo) & (x < hi), x, 0.5 * (lo + hi))
+        p, q = _circle_many(m, vals * np.exp(x)[:, None], h)
+        with np.errstate(divide="ignore"):
+            f = np.log(0.5 * q)
+        up = ~(f <= 0.0)  # Pc still rises with alpha; also where Pc underflows to 0
+        f_hi = np.where(up, np.where(side == 1, 0.5 * f_hi, f_hi), f)
+        f_lo = np.where(up, f, np.where(side == -1, 0.5 * f_lo, f_lo))
+        lo, hi, side = np.where(up, x, lo), np.where(up, hi, x), np.where(up, 1, -1)
+        done = (np.abs(f) < 1e-10) | (hi - lo < 1e-10)
+        alpha[todo[done]], pc[todo[done]] = np.exp(x[done]), p[done]
+        if done.all():
+            return alpha, pc
+        go = ~done
+        todo, m, vals, h, side = todo[go], m[go], vals[go], h[go], side[go]
+        lo, hi, f_lo, f_hi = lo[go], hi[go], f_lo[go], f_hi[go]
+    raise RuntimeError("maximum Pc search did not converge")
+
+
+def dilution_coordinate_many(miss: ArrayLike, cov2d: ArrayLike, hbr: ArrayLike) -> FloatArray:
+    """``dilution_coordinate`` for n events; shapes as in ``pc_circle_many``."""
+    with np.errstate(divide="ignore"):
+        return -0.5 * np.log10(max_pc_over_scale_many(miss, cov2d, hbr)[0])
 
 
 def max_pc_over_scale(miss: ArrayLike, cov2d: ArrayLike, hbr: float) -> tuple[float, float]:
@@ -195,36 +315,11 @@ def max_pc_over_scale(miss: ArrayLike, cov2d: ArrayLike, hbr: float) -> tuple[fl
     Returns ``(alpha_star, pc_max)``. ``alpha_star`` scales *variances*; the
     corresponding standard-deviation scale is ``sqrt(alpha_star)``. If the miss
     vector lies inside the hard-body circle, Pc keeps rising as the covariance
-    shrinks, and ``(0.0, 1.0)`` is returned.
+    shrinks, and ``(0.0, 1.0)`` is returned. Eigenvalues are clipped once, before
+    scaling, as in ``pc_2d_plane``.
     """
-    _check_inputs(miss, cov2d, hbr)
-    if hbr == 0.0:
-        raise ValueError("maximum Pc is undefined for a zero hard-body radius")
-    m = np.asarray(miss, dtype=float)
-    c = np.asarray(cov2d, dtype=float)
-    if float(np.linalg.norm(m)) < hbr:
-        return 0.0, 1.0
-    d2 = float(m @ np.linalg.solve(c, m))
-    guess = np.log(max(d2 / 2.0, 1e-300))
-
-    def neg_log_pc(log_alpha: float) -> float:
-        return -float(np.log(max(pc_circle(m, np.exp(log_alpha) * c, hbr), 1e-300)))
-
-    lo, hi = guess - np.log(100.0), guess + np.log(100.0)
-    for _ in range(5):
-        res = optimize.minimize_scalar(
-            neg_log_pc, bounds=(lo, hi), method="bounded", options={"xatol": 1e-8}
-        )
-        x = float(res.x)
-        width = hi - lo
-        if x - lo < 1e-3 * width:
-            lo, hi = lo - width, lo + 1e-3 * width
-        elif hi - x < 1e-3 * width:
-            lo, hi = hi - 1e-3 * width, hi + width
-        else:
-            break
-    alpha = float(np.exp(x))
-    return alpha, pc_circle(m, alpha * c, hbr)
+    alpha, pc = max_pc_over_scale_many(np.asarray(miss)[None], np.asarray(cov2d)[None], hbr)
+    return float(alpha[0]), float(pc[0])
 
 
 def dilution_coordinate(miss: ArrayLike, cov2d: ArrayLike, hbr: float) -> float:
@@ -234,10 +329,7 @@ def dilution_coordinate(miss: ArrayLike, cov2d: ArrayLike, hbr: float) -> float:
     region; shrinking the covariance would raise Pc). ``s < 0``: robust region.
     Returns ``+inf`` when the miss vector is inside the hard-body circle.
     """
-    alpha, _ = max_pc_over_scale(miss, cov2d, hbr)
-    if alpha == 0.0:
-        return float("inf")
-    return float(-0.5 * np.log10(alpha))
+    return float(dilution_coordinate_many(np.asarray(miss)[None], np.asarray(cov2d)[None], hbr)[0])
 
 
 # ----------------------------------------------------------------------------- Monte Carlo
