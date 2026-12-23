@@ -1,6 +1,6 @@
 # Pre-registration: Calibration-Robustness of Collision-Avoidance Decisions
 
-**Status: DRAFT, not yet registered.** It becomes binding when it is tagged `prereg-v1` and posted on OSF, before any full parameter sweep. Feasibility runs on the proposed population were seen before registration and informed H1, H2, §5 and §8; their seeds are not reused. Changes after registration are listed in the deviations log at the end, each with a reason.
+**Status: DRAFT, not yet registered.** It becomes binding when it is tagged `prereg-v1` and posted on OSF, before any full parameter sweep. Feasibility runs were seen before registration: on the first proposed population, which informed H1, H2, §5 and §8, and once on the final values of §8, after which nothing was changed. They are summarised in [decision 0005](../decisions/0005-feasibility-revisions.md); their seeds are not reused. Changes after registration are listed in the deviations log at the end, each with a reason.
 
 ## 1. Research question
 

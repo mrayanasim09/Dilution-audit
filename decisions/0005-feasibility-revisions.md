@@ -24,3 +24,21 @@ The dilution regime stays in H1. Covariance size separated the saving better in 
 ## Use of Kelvins data
 
 If the Kelvins check fails, Kelvins sets the failed inputs once (decided 2026-12-24, before the data was downloaded). It is never used for k, and no policy is run on it.
+
+It failed on the three covariance inputs and the shrink, and set them ([report](../validation/kelvins_plausibility.md)).
+
+## Feasibility on the final values
+
+The numbers in the table at the top come from the first proposed population. This run used the final values, after they were committed. It has 3 seed pairs of 250,000 events for each generator, uses the simplified Pc formula, and matches risk as in section 5.1. The first attempt did not match risk exactly in the diluted regime and was replaced; no design value changed. ± is one standard error over seed pairs.
+
+| | G-A | G-B |
+|---|---|---|
+| Best rule B* | 24 to 32 h, 1e-4 | 24 h, 1e-4 |
+| Saving at k = 1 | 5.7 ± 1.4% | 8.0 ± 1.3% |
+| Saving without the dilution bucket | 0.8 ± 1.1% | 1.2 ± 0.6% |
+| S(diluted) − S(robust) at k = 1, points | −2.7 ± 1.3 | −6.4 ± 2.4 |
+| Risk ratio, robust regime, k = 1.41 and 2 | 1.38 and 1.46 | 1.39 and 1.52 |
+| Risk ratio, robust regime, k = 0.5 | 1.02 | 0.99 |
+| Risk of B* at k = 0.5 relative to k = 1, diluted and robust | ×29 and ×20 | ×17 and ×12 |
+
+These are not results. They were not used to change the hypotheses, the margins or any generator value.
