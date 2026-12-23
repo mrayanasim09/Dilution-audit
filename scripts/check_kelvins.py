@@ -2,6 +2,7 @@
 
 Source: Collision Avoidance Challenge dataset, https://zenodo.org/records/4463683 (CC-BY-4.0).
 Inputs only: no policy is run on this data, and it is never used for the miscalibration k.
+Units: metres and seconds, as in the dataset (the study itself uses km).
 
 Usage: python scripts/check_kelvins.py <train_data.csv>
 """

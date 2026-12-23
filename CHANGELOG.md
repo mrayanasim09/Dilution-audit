@@ -21,6 +21,7 @@ All notable changes to this project are documented here. The format follows
 - Pre-registration draft (`prereg/HYPOTHESES.md`), roadmap with validation gates, decision records.
 
 ### Fixed
+- `pc_monte_carlo` raises `ValueError` for fewer than one sample. Before, zero samples divided by zero and a negative number returned a Pc of 0.
 - `scripts/feasibility.py` no longer lets the adaptive policy stop monitoring with a burn of size zero, and chooses its risk weight by the reported regime. The table in decision 0005 is corrected.
 - `pc_circle_many` and `max_pc_over_scale_many` accept one miss vector with many covariances. Before, the second raised `IndexError`.
 - A covariance that is not symmetric, or has a clearly negative eigenvalue, now raises `ValueError`. Before, it gave a wrong Pc without a warning.

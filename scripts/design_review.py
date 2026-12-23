@@ -1,6 +1,7 @@
 """Runs seen while the design was reviewed (tables in decisions/0006). NOT a study result.
 
 Builds on scripts/feasibility.py, with the burn along the secondary's long axis, as in Kelvins.
+Units: metres and hours, as there.
 Prints (1) rules and MDP at k = 1 with the same freedoms: sigma inflation, burn goal, and mixing of
 two policies to reach one risk cap; (2) policies tuned at k = 1, run at other k.
 

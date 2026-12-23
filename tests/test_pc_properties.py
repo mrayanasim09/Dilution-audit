@@ -43,6 +43,12 @@ def test_monte_carlo_agrees_with_analytic_within_3se(
     assert abs(est - exact) <= 3 * se, (est, exact, se)
 
 
+@pytest.mark.parametrize(("n", "chunk"), [(0, 10), (-5, 10), (10, 0)])
+def test_monte_carlo_needs_samples(n: int, chunk: int) -> None:
+    with pytest.raises(ValueError, match="at least 1"):
+        pc_monte_carlo([5.0, 0.0], np.eye(2), 3.0, n, np.random.default_rng(0), chunk)
+
+
 def test_monte_carlo_is_reproducible_from_seed() -> None:
     m, c = np.array([5.0, 0.0]), np.eye(2) * 25.0
     a = pc_monte_carlo(m, c, 3.0, n_samples=10_000, rng=np.random.default_rng(7))

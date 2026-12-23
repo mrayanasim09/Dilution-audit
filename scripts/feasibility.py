@@ -2,7 +2,7 @@
 
 It uses the small-target Pc formula and a small tabular policy, and it is not the package's
 generator. It is kept so that the numbers seen before registration can be reproduced.
-Units: metres and hours. Fuel is displacement / lead time.
+Units: metres and hours (the study itself uses km). Fuel is displacement / lead time.
 
 Usage: python scripts/feasibility.py    (about 2 minutes, 6 processes)
 """

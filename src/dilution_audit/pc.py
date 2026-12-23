@@ -347,6 +347,8 @@ def pc_monte_carlo(
 ) -> tuple[float, float]:
     """Monte Carlo estimate of the circular 2D Pc and its standard error."""
     _check_inputs(miss, cov2d, hbr)
+    if n_samples < 1 or chunk < 1:
+        raise ValueError("n_samples and chunk must be at least 1")
     m = np.asarray(miss, dtype=float)
     chol = np.linalg.cholesky(np.asarray(cov2d, dtype=float))
     hits = 0
