@@ -1,6 +1,6 @@
 # Pre-registration: Calibration-Robustness of Collision-Avoidance Decisions
 
-**Status: DRAFT, not yet registered.** It becomes binding when it is tagged `prereg-v1` and posted on OSF, before any full parameter sweep. Feasibility runs on the proposed population were seen before registration and informed H1, H2, §5 and §8; their seeds are not reused. Items marked **[DECIDE]** are still open. Changes after registration are listed in the deviations log at the end, each with a reason.
+**Status: DRAFT, not yet registered.** It becomes binding when it is tagged `prereg-v1` and posted on OSF, before any full parameter sweep. Feasibility runs on the proposed population were seen before registration and informed H1, H2, §5 and §8; their seeds are not reused. Changes after registration are listed in the deviations log at the end, each with a reason.
 
 ## 1. Research question
 
@@ -61,7 +61,7 @@ B* is selected under calibrated conditions because a real operator does not know
 - **Pareto-frontier gap.** Fuel-vs-risk frontiers of the whole baseline family against the adaptive policy swept over its risk weight, compared at Risk(B*).
 - **Oracle baseline.** ΔF and ΔR against the best baseline *per cell* (a baseline that knows the miscalibration). This is a conservative comparison.
 - **Dilution ablation.** The adaptive policy with and without the dilution bucket.
-- **Covariance size.** S and the risk ratio by secondary long-axis sigma at 72 h (< 300 m, 300 m–1 km, > 1 km), with risk re-matched to B* within each band. Same verdict rules, no bearing on H1–H3. In feasibility runs most of the saving came from the largest band, so the overall saving depends on the population.
+- **Covariance size.** S and the risk ratio by secondary long-axis sigma at 72 h (< 1 km, 1–10 km, > 10 km), with risk re-matched to B* within each band. Same verdict rules, no bearing on H1–H3. In feasibility runs most of the saving came from the largest band, so the overall saving depends on the population.
 - **Burns sized from the true covariance**, to separate decision errors from burn-sizing errors.
 
 ## 7. Statistical plan
@@ -75,29 +75,30 @@ B* is selected under calibrated conditions because a real operator does not know
 
 - **Event population (both generators).** An event is one conjunction whose calibrated Pc at the first CDM (72 h) is at least 1e-7, which is 1/100 of the lowest baseline threshold. Covariances are drawn from the distributions below, which describe events *passing* that floor. Given the covariance, the estimated miss at 72 h is uniform over the region where Pc ≥ 1e-7. Later estimates follow m(i+1) = m(i) + N(0, Σ(i) − Σ(i+1)), and the true miss is the last estimate plus N(0, Σ(last)).
 
-  | Quantity | Starting value | Basis |
+  | Quantity | Value | Basis |
   |---|---|---|
   | Hard-body radius | Sum of two radii, each U(5, 10) m | Kuhl et al., Algorithm 7 |
-  | Secondary sigma at 72 h, long axis | Log-uniform, 100 m to 5 km | Fixed after the Kelvins check |
-  | Short/long axis ratio | Log-uniform, 0.05 to 1, random orientation | Fixed after the Kelvins check |
-  | Primary sigma at 72 h | Log-uniform, 10 to 100 m, isotropic | Fixed after the Kelvins check |
+  | Secondary sigma at 72 h, long axis | Log-uniform, 370 m to 75 km | Set from Kelvins (5th to 95th percentile) |
+  | Short/long axis ratio | Log-uniform, 0.0017 to 0.19, random orientation | Set from Kelvins (5th to 95th percentile) |
+  | Primary sigma at 72 h | Log-uniform, 5 to 48 m, isotropic | Set from Kelvins (5th to 95th percentile) |
 
-- **G-A (primary), multiplicative-update model.** CDMs every 8 h from 72 h to 8 h. The primary covariance is scaled by (1 − k_c), k_c = 0.05, at every update. The secondary is observed with p_obs = 0.5, and each observation scales its covariance by (1 − k_d), k_d ~ U(0.05, 0.3) (Kuhl et al., Eqs. 7–9 and Table 5; the factors act on the covariance, not on sigma). A log-Pc random walk is not used.
+- **G-A (primary), multiplicative-update model.** CDMs every 8 h from 72 h to 8 h. The primary covariance is scaled by (1 − k_c), k_c = 0.05, at every update. The secondary is observed with p_obs = 0.5, and each observation scales its covariance by (1 − k_d)^4.5, k_d ~ U(0.05, 0.3). The form is that of Kuhl et al. (Eqs. 7–9 and Table 5; the factors act on the covariance, not on sigma). The power 4.5 is ours: it matches the median shrink from 72 h to 8 h to Kelvins (0.61 decades of sigma, against 0.16 with the published factors). A log-Pc random walk is not used.
   - **Estimate errors are sequential:** the errors behind the population rule above satisfy e(i) = e(i+1) + N(0, Σ(i) − Σ(i+1)), where i+1 is the next, later CDM. Kuhl et al. draw each epoch independently around the truth. Nine such draws together hold several times the information the last covariance claims, which would favour waiting. The G5 replication follows their Algorithm 7 instead: independent draws, with the covariance grown backwards from TCA by (1 + k).
-  - The shrink factors are fixed after the Kelvins check, before registration. In feasibility runs they were the most influential input.
+  - The G5 replication keeps the published factors, without the power.
 - **G-B (for H3), Kalman process-noise model.** The covariance at TCA shrinks only through linear-Gaussian measurement updates, and process noise adds uncertainty that no early observation can remove (process noise is the covariance-tuning mechanism of Zaidi & Hejduk 2016). It differs from G-A in two ways: the size and direction of each shrink depend on the measurement geometry, and observation times are irregular. Estimate errors follow the same sequential rule. G-A and G-B share one population and a similar median shrink, so H3 tests the update mechanism only, not independence in general.
 
   | Quantity | Value | Basis |
   |---|---|---|
   | Starting covariance at TCA | Same distribution as G-A | Isolates the update mechanism |
-  | Observations | Poisson, mean one per 16 h; each measures one random direction in the plane | Same mean rate as G-A |
-  | Measurement variance | Mean of the two starting variances | Design choice; gives a similar median shrink to G-A |
+  | Observations | Poisson, mean one per 16 h; each measures one random direction, in units of the starting covariance | Same mean rate as G-A. The orbital motion that stretches the covariance stretches the measurement errors too |
+  | Measurement variance | 0.02, in the same units | Matches the Kelvins median shrink |
   | Process noise | Half the starting covariance, decaying as (time to TCA)³ | Position variance from white acceleration noise grows as time³; the half is a design choice |
 
 - **ESA Kelvins check (CC-BY-4.0), before registration.** It uses inputs only: no policy is run on Kelvins data, and it is never used for k.
   - *Sample:* the training file. For each event, the CDM nearest 72 h (64–80 h) with reported Pc ≥ 1e-7, and the last CDM at ≤ 16 h. Both covariances are projected onto the encounter plane. The projection is accepted if the recomputed Mahalanobis distance is within 5% of the dataset's own column for 90% of events. The log shrink is scaled to 64 h.
-  - *Pass if* the medians of the secondary long axis, the axis ratio and the primary sigma are within a factor of 2 of the values above; the median combined shrink is within ±0.1 decade of G-A's; and the median of d²/(d² + 2 ln(Pc/1e-7)), which is 0.5 for a uniform miss, is between 0.35 and 0.65.
+  - *Pass if* the medians of the secondary long axis, the axis ratio and the primary sigma are within a factor of 2 of the values first proposed (100 m to 5 km, 0.05 to 1, 10 to 100 m); the median combined shrink is within ±0.1 decade of G-A's; and the median of d²/(d² + 2 ln(Pc/1e-7)), which is 0.5 for a uniform miss, is between 0.35 and 0.65.
   - *If it fails,* Kelvins sets the failed inputs once: each failed range becomes log-uniform between the 5th and 95th Kelvins percentiles, and a failed shrink is matched to the Kelvins median in G-A and G-B. This rule was fixed before the data was downloaded.
+  - *Result (2026-12-24):* the projection and the uniform-miss test passed. The three covariance inputs and the shrink failed, so Kelvins set them, before any policy was run on the new values. See [`validation/kelvins_plausibility.md`](../validation/kelvins_plausibility.md).
   - Reported covariances may themselves be miscalibrated, so this checks plausibility, not truth.
 
 ## 9. Miscalibration

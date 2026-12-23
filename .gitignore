@@ -28,3 +28,6 @@ AI_USE.md
 
 # Large sweep outputs (published results are attached to releases / Zenodo)
 results/raw/
+
+# Downloaded datasets (ESA Kelvins)
+/data/

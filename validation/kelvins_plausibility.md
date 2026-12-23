@@ -1,0 +1,37 @@
+# Generator inputs against ESA Kelvins data
+
+Date: 2026-12-24 · Rule: `prereg/HYPOTHESES.md` section 8, fixed before the download · Script: `scripts/check_kelvins.py`
+
+Data: ESA Collision Avoidance Challenge dataset, training file ([Zenodo 4463683](https://zenodo.org/records/4463683), CC-BY-4.0, md5 of the archive `d19dc8875229f2f6893253c38adddc87`). Inputs only: no policy was run on it.
+
+## Is the projection right?
+
+Yes. With each chaser covariance rotated from its own RTN frame, the recomputed 3D Mahalanobis distance is within 5% of the dataset's column for 100% of 162,623 CDMs (the rule needs 90%). Reading both covariances in the target's frame gives 14%. Our 2D Pc has a median ratio of 1.00 to the reported risk, and is within a factor of 2 for 96% of the sample.
+
+## Result
+
+Sample: 930 events with a CDM at 64 to 80 h and reported Pc ≥ 1e-7, from 19 missions; 707 of them also have a CDM at ≤ 16 h.
+
+| Input | Proposed (median) | Kelvins 5% / 50% / 95% | Verdict | New value |
+|---|---|---|---|---|
+| Secondary long-axis sigma | 100 m to 5 km (707 m) | 373 m / 5.3 km / 75 km | fail | 370 m to 75 km |
+| Short/long axis ratio | 0.05 to 1 (0.22) | 0.0017 / 0.020 / 0.19 | fail | 0.0017 to 0.19 |
+| Primary sigma | 10 to 100 m (32 m) | 5.1 / 14 / 48 m | fail | 5 to 48 m |
+| Combined shrink over 64 h, decades of sigma | 0.16 in G-A | 0 / 0.61 / 1.21 | fail | G-A power 4.5, G-B measurement variance 0.02 |
+| Uniform-miss share (0.5 if uniform) | 0.35 to 0.65 | median 0.46 | pass | unchanged |
+
+The bootstrap 95% interval of the median shrink is 0.58 to 0.64 (events resampled). Missions with at least 30 events range from 0.43 to 0.79.
+
+## Choices the rule did not cover
+
+Both were made before any policy was run on the new values.
+
+- **G-B observations.** With the proposed G-B, observations in a random direction of the plane cannot reach the Kelvins shrink: real covariances are about 50 times longer than wide, so such an observation never improves the short axis. Observations are now expressed in units of the starting covariance.
+- **Size bands** of the secondary analysis moved to < 1 km, 1 to 10 km and > 10 km (14%, 53% and 33% of the Kelvins sample), because almost no events are below the old 300 m limit.
+
+## Limits
+
+- The generator draws the long axis and the axis ratio independently. In Kelvins they are correlated (rank correlation −0.64), so the generator's short axes are more spread out than the real ones.
+- The primary's own shrink (median 0.49 decades) is not matched. The secondary dominates the combined covariance.
+- The hard-body radius was not part of the check. The generator uses 10 to 20 m (Kuhl et al.); the Kelvins sample has a median of 5.6 m.
+- Reported covariances may themselves be miscalibrated, so this shows plausibility, not truth.
