@@ -10,6 +10,7 @@ All notable changes to this project are documented here. The format follows
 - `dilution_audit.pc`: 2D Pc in the encounter plane (circle, square, equal-area square), CARA-style covariance remediation, maximum Pc over covariance scale, signed dilution coordinate, Monte Carlo Pc with standard error.
 - G1 fixture from NASA CARA_Analysis_Tools (11 Alfano 2009 cases and the Omitron case) and its build script; G2 agreement tests against pyrmathconjunction and keepout-ca (`[oracle]` extra, separate CI job); G3 Monte Carlo agreement and property tests.
 - `pc_circle_many`, `max_pc_over_scale_many` and `dilution_coordinate_many` for many events at once.
+- Design review with a proposed new design (decision 0006), and `scripts/design_review.py`, which reproduces its tables.
 - `scripts/feasibility.py`: reproduces the feasibility run of decision 0005.
 - `scripts/check_kelvins.py` and `validation/kelvins_plausibility.md`: generator inputs checked against, and then set from, ESA Kelvins data.
 - Pre-registration revised after feasibility runs (decision 0005): relative saving in H1, risk matched per regime, absolute risk as co-primary, Kelvins check before registration.

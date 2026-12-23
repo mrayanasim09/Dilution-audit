@@ -1,0 +1,85 @@
+# 0006: Design review and proposed new design
+
+Date: 2026-12-24 · Status: **proposed, not accepted** · Would amend 0002 to 0005
+
+An internal critical review tried to break the design before registration. Its evidence was checked again before anything was written here. Part 1 corrects facts. Part 2 is a proposal: it changes nothing in `prereg/HYPOTHESES.md` until it is accepted.
+
+## 1. What was wrong
+
+| Finding | Evidence |
+|---|---|
+| **Burn direction.** Section 8 gives the covariance a random angle to the burn. An along-track burn moves the miss along the secondary's long axis | The two objects' velocities project onto the same line of the encounter plane, because the plane is normal to their difference. In the Kelvins sample the angle is 0.33° (median) and 4.9° (95th percentile): `scripts/check_kelvins.py` |
+| **H2 is already decided** | The robust risk ratio was 1.38 to 1.52 at k = 1.41 and 2 in the feasibility runs (0005), against a margin of 1.10 |
+| **The verdict label misleads.** *Lost* can fire where the policy's own risk has fallen, and *holds* where it has grown about 20 times | Section 5.3 compares the two policies only with each other |
+| **The premise was too strong** | Kuhl et al., Table 4: the planner that saves 6% on safe encounters has a success rate of 0.982 against 1.0. Ferrara et al., Table 8: on historical data the trained policies used more propellant in total than the cut-off (0.71 to 0.74 against 0.61 kg) |
+| **Unequal freedoms.** Neither side could inflate sigma or change its burn goal | At k = 1 these two settings replace much of the apparent value of adaptivity (table below) |
+| **The MDP state has no burn cost** | At the fixed goal, burn cost in the state saves more than the dilution bucket |
+| **Part of the effect is algebra** | For a small target, the risk left after a burn is P(Gk²/P)^(k²), where P is the largest true Pc for that covariance and G the burn goal. No policy appears in it. It agrees with the exact Pc within 2% for k = 0.5 to 2 in `tests/test_pc_properties.py` |
+| **The feasibility script labels regimes by the true covariance at k ≠ 1** | Section 4 specifies the reported one. This affects the k ≠ 1 rows of the 0005 table |
+
+Closest earlier work, to be cited and separated from this study: [Greco et al. 2021](https://conference.sdo.esoc.esa.int/node/17132) (a robust Bayesian agent that advises whether and when to maneuver, with possibly incorrect CDMs) and [Sánchez & Vasile 2023](https://doi.org/10.1016/j.asr.2022.09.023) (burns that are optimal for a whole family of scaled covariances). Neither abstract reports how sequential policies and tuned rules degrade when the covariance is wrong. The search was short, so this is "not found", not "does not exist".
+
+## 2. Proposed design
+
+**Question.** When the reported covariance is wrong, what fails first: the decision to burn, or the size of the burn? How much of the protection of an adaptive policy does a simple tuned rule give?
+
+**H1 (the only hypothesis).** When both sides are tuned to keep true risk under one cap for every k in {0.5, 0.71, 1}, the best static rule needs at most 5% more fuel than the MDP.
+
+- **Cap:** the risk at k = 1 of the rule (24 h, 1e-4, no inflation, NASA's burn goal), computed once on separate seeds and then fixed as a number.
+- **Freedoms, the same for both sides:** sigma inflation {1, 1.41, 2}; burn goal {3.2e-6, 1e-5, 3e-5, 1e-4}; mixing of two policies to reach the cap.
+- **Rule:** the 279 rules of section 4. **MDP:** time, Pc and burn cost, trained on events with k drawn equally from the three values and hidden from it.
+- **Tuning:** least fuel, averaged over the three k, with the largest of the three risks at or below the cap.
+- **Estimand:** Q = Fuel(rule) / Fuel(MDP), each averaged over the three k, on fresh seeds. At least 10 seed pairs, tuned again in each. A pilot at k = 1 fixes N so that the 95% interval of Q has a half-width of at most 2%.
+- **Valid** only if each side's risk has an upper bound of at most 1.10 times the cap at every k.
+- **Supported:** the upper bound of Q is at most 1.05 in both G-A and G-B. **Refuted:** the lower bound is above 1.05 in either. **Otherwise:** inconclusive.
+
+Meeting the cap is a constraint and not a finding: a policy that inflates sigma by c at scale k is the same policy as the plain one at c·k.
+
+**Main measurement (no hypothesis): decision error against burn-size error.** Policies tuned at k = 1 are frozen. R(d, b) is the mean true risk when the decision uses covariance d and the burn size uses covariance b, each reported (r) or true (t).
+
+- Decision share = ½[(R(r,t) − R(t,t)) + (R(r,r) − R(t,r))]. Sizing share = ½[(R(t,r) − R(t,t)) + (R(r,r) − R(r,t))]. They add up to R(r,r) − R(t,t).
+- All four risks and the interaction are published. One error "matters more" only if it is larger in both orders. The same is done for fuel.
+- If the true covariance says burn and the reported one gives a burn of size zero, it counts as no burn and monitoring continues.
+
+**Scope.**
+
+- k on both axes {0.5, 0.71, 1, 1.41, 2}; on the long axis only {0.5, 2}; on the short axis only {0.5, 2}.
+- Three policies: the reference rule, the tuned rule, the MDP with burn cost. The MDP with the dilution bucket is one ablation at k = 1.
+- Risk against the cap is the first result, then fuel in cm/s with the share of the top 1% of events.
+- The dilution regime, from the *reported* covariance, is a descriptive breakdown.
+- G-A for everything, G-B for H1 only.
+- Long axis on the burn axis. Axis length and ratio drawn together, as they are correlated in Kelvins. A sensitivity run at a 5.6 m hard-body radius. A convergence table for the MDP.
+
+**Dropped:** the old H1 to H3, k\*, the size bands and the k = 0.1 to 5 stress test.
+
+## 3. What has already been seen
+
+These runs use the aligned geometry and the simplified Pc (`scripts/design_review.py`). They must be disclosed at registration, and their seeds are not reused. Not results.
+
+At k = 1, one risk cap. Fuel is relative to the reference rule; range over two seed pairs. Risk was within 3% of the cap in these cells.
+
+| Sigma inflation, burn goal | Two mixed rules | MDP, dilution | MDP, burn cost |
+|---|---|---|---|
+| G-A: ×1, 3.2e-6 | 1.00 to 1.01 | 0.86 to 0.87 | 0.81 to 0.83 |
+| G-A: ×1.41, 3e-5 | 0.81 to 0.82 | 0.80 to 0.81 | 0.80 to 0.82 |
+| G-B: ×1, 3.2e-6 | 1.00 | 0.86 | 0.77 |
+| G-B: ×1.41, 3e-5 | 0.83 to 0.84 | 0.83 | 0.82 to 0.83 |
+
+Policies tuned at k = 1 and run at other k (G-A). Fuel / risk, relative to the best rule at k = 1.
+
+| k | Best rule | Rule, sigma ×1.41, 1.6e-4, goal 3e-5 | MDP, dilution |
+|---|---|---|---|
+| 1 | 1.00 / 1.00 | 0.88 / 0.88 | 0.90 / 0.99 |
+| 0.5 | 0.35 / 38 | 0.33 / 18 | 0.32 / 36 |
+| 2 | 2.79 / 0.70 | 2.23 / 1.83 | 2.52 / 1.00 |
+| 0.5, long axis only | 0.41 / 35 | 0.38 / 16 | 0.38 / 32 |
+| 0.5, short axis only | 0.88 / 4.7 | 0.79 / 2.6 | 0.79 / 3.9 |
+
+Other rules, including some tuned at k = 0.5 to a looser cap, and the best rule with burns sized from the true covariance were also seen. **No MDP tuned over several k has been run. It must not be run before registration, because that is H1.**
+
+## 4. To decide before registering
+
+1. Accept, change or reject the new question and H1.
+2. The 5% margin. It is about 0.01 cm/s per event in the aligned geometry.
+3. The range of k. Zaidi & Hejduk (2016) give one tuning example, not a distribution.
+4. Which part leads the paper: H1, or the split between decision error and burn-size error.

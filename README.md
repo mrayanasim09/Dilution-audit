@@ -2,11 +2,11 @@
 
 **Stress-test satellite collision-avoidance decision policies against covariance miscalibration, split by probability-dilution regime.**
 
-> Status: pre-alpha (Phase 1 complete: Pc code and gates G1–G3). No results yet. The study design in [`prereg/HYPOTHESES.md`](prereg/HYPOTHESES.md) is a draft. It will be registered on OSF before the full experiment is run. Progress against the validation gates is tracked in [`ROADMAP.md`](ROADMAP.md).
+> Status: pre-alpha (Phase 1 complete: Pc code and gates G1–G3). No results yet. The study design in [`prereg/HYPOTHESES.md`](prereg/HYPOTHESES.md) is a draft and is being revised ([decision 0006](decisions/0006-design-review.md)). It will be registered on OSF before the full experiment is run. Progress against the validation gates is tracked in [`ROADMAP.md`](ROADMAP.md).
 
 ## The question
 
-Operators decide whether to wait or to maneuver from the probability of collision (Pc), which is computed from tracking covariances. Recent work shows that adaptive, MDP-based policies can save propellant compared with fixed cutoff rules:
+Operators decide whether to wait or to maneuver from the probability of collision (Pc), which is computed from tracking covariances. Recent work compares adaptive, MDP-based policies with fixed cutoff rules. They save propellant in some simulated settings, sometimes with a lower success rate, and not in every test:
 
 - Kuhl et al., arXiv:2501.02667
 - Ferrara et al., arXiv:2508.05876
