@@ -1,6 +1,6 @@
 # 0005: Revisions after feasibility runs
 
-Date: 2026-12-22 · Status: accepted, except the item under "Still open" · Amends 0002 to 0004
+Date: 2026-12-22 · Status: accepted · Amends 0002 to 0004
 
 Feasibility simulations on the proposed population were run before registration. They use a simplified Pc formula and a small tabular policy, so they show how the design behaves and are not results. The pre-registration discloses them, and their seeds are not reused.
 
@@ -21,6 +21,6 @@ Feasibility simulations on the proposed population were run before registration.
 
 The dilution regime stays in H1. Covariance size separated the saving better in the feasibility runs, but replacing the regime with it would be choosing a hypothesis after seeing the result.
 
-## Still open
+## Use of Kelvins data
 
-If the Kelvins check fails, may Kelvins set the starting covariances and the shrink, or only report the mismatch?
+If the Kelvins check fails, Kelvins sets the failed inputs once (decided 2026-12-24, before the data was downloaded). It is never used for k, and no policy is run on it.

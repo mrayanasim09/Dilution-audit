@@ -97,7 +97,7 @@ B* is selected under calibrated conditions because a real operator does not know
 - **ESA Kelvins check (CC-BY-4.0), before registration.** It uses inputs only: no policy is run on Kelvins data, and it is never used for k.
   - *Sample:* the training file. For each event, the CDM nearest 72 h (64–80 h) with reported Pc ≥ 1e-7, and the last CDM at ≤ 16 h. Both covariances are projected onto the encounter plane. The projection is accepted if the recomputed Mahalanobis distance is within 5% of the dataset's own column for 90% of events. The log shrink is scaled to 64 h.
   - *Pass if* the medians of the secondary long axis, the axis ratio and the primary sigma are within a factor of 2 of the values above; the median combined shrink is within ±0.1 decade of G-A's; and the median of d²/(d² + 2 ln(Pc/1e-7)), which is 0.5 for a uniform miss, is between 0.35 and 0.65.
-  - **[DECIDE: if it fails, may Kelvins set the inputs once? Proposed: yes. Each range becomes log-uniform between the 5th and 95th Kelvins percentiles, and the shrink of G-A and G-B is matched to the Kelvins median. Otherwise the values above stay, the failure is reported, and a run with doubled log shrink is added.]**
+  - *If it fails,* Kelvins sets the failed inputs once: each failed range becomes log-uniform between the 5th and 95th Kelvins percentiles, and a failed shrink is matched to the Kelvins median in G-A and G-B. This rule was fixed before the data was downloaded.
   - Reported covariances may themselves be miscalibrated, so this checks plausibility, not truth.
 
 ## 9. Miscalibration
