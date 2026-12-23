@@ -9,6 +9,8 @@ All notable changes to this project are documented here. The format follows
 ### Added
 - `dilution_audit.pc`: 2D Pc in the encounter plane (circle, square, equal-area square), CARA-style covariance remediation, maximum Pc over covariance scale, signed dilution coordinate, Monte Carlo Pc with standard error.
 - G1 fixture from NASA CARA_Analysis_Tools (11 Alfano 2009 cases and the Omitron case) and its build script; G2 agreement tests against pyrmathconjunction and keepout-ca (`[oracle]` extra, separate CI job); G3 Monte Carlo agreement and property tests.
+- `pc_circle_many`, `max_pc_over_scale_many` and `dilution_coordinate_many` for many events at once.
+- `scripts/feasibility.py`: reproduces the feasibility run of decision 0005.
 - `scripts/check_kelvins.py` and `validation/kelvins_plausibility.md`: generator inputs checked against, and then set from, ESA Kelvins data.
 - Pre-registration revised after feasibility runs (decision 0005): relative saving in H1, risk matched per regime, absolute risk as co-primary, Kelvins check before registration.
 - NASA Open Source Agreement and a notice for the NASA-derived test data, which is not MIT and is left out of the source archive.
@@ -18,6 +20,9 @@ All notable changes to this project are documented here. The format follows
 - Pre-registration draft (`prereg/HYPOTHESES.md`), roadmap with validation gates, decision records.
 
 ### Fixed
+- A covariance that is not symmetric, or has a clearly negative eigenvalue, now raises `ValueError`. Before, it gave a wrong Pc without a warning.
+- `max_pc_over_scale` and `dilution_coordinate` clip eigenvalues as Pc does, so they no longer fail on covariances that Pc accepts.
+- The G2 job in CI fails if an oracle package does not load. Before, its tests were skipped and the job passed.
 - Pc could come out at half its true value, or at zero for the square, when the covariance was very thin compared with the hard-body radius. Both shapes are now integrated along the covariance's thin axis.
 - Eigenvalue clipping now follows NASA CARA's limit exactly. Before, a clipped covariance could raise an error (found with CARA's `testNonPositiveDefinite` case, now part of G1).
 - A direct hit could return NaN, or a Pc of zero when the states were not exactly at closest approach.

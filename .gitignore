@@ -20,11 +20,8 @@ books/
 papers/
 *.pdf
 
-# Local working notes and tool configuration (not part of the package)
+# Local working notes (not part of the package)
 private/
-CLAUDE.md
-.claude/
-AI_USE.md
 
 # Large sweep outputs (published results are attached to releases / Zenodo)
 results/raw/

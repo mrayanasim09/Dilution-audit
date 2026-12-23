@@ -21,7 +21,7 @@ This project asks:
 
 `dilution-audit` is a policy-agnostic audit harness. You plug in any wait-or-maneuver policy, such as a threshold rule, an MDP or an RL agent. The harness then:
 
-- applies controlled covariance miscalibration (scale, bias, directional),
+- applies controlled covariance miscalibration (a scale factor on sigma),
 - keeps **observed** and **true** quantities separate (policies see only observed values, and scoring uses only true ones),
 - stratifies results by a signed dilution coordinate,
 - produces a **boundary map** of where the policy's advantage holds, with simultaneous confidence bands.

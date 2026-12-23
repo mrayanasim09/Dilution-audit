@@ -1,6 +1,6 @@
 # 0002: Primary estimand, risk metric, multiplicity, H3 generator
 
-Date: 2026-12-22 · Status: accepted, amended by [0004](0004-design-revisions.md)
+Date: 2026-12-22 · Status: accepted, amended by [0004](0004-design-revisions.md) and [0005](0005-feasibility-revisions.md)
 
 - **Advantage:** fuel saving at matched risk, judged with a risk non-inferiority margin under miscalibration. The best baseline is selected under calibrated conditions only. The Pareto-frontier gap and an oracle per-cell baseline are pre-specified secondary analyses.
   - *Why:* a policy can look cheaper just by accepting more risk. Matching risk at tuning time and bounding the added risk at evaluation time closes that loophole.
@@ -10,4 +10,4 @@ Date: 2026-12-22 · Status: accepted, amended by [0004](0004-design-revisions.md
 - **Multiplicity:** simultaneous 95% bootstrap bands across the boundary map.
   - *Rejected:* uncorrected per-cell CIs, which produce false reversals.
 - **H3 second generator:** a mechanistically different covariance-evolution model.
-  - *Rejected:* a Kelvins-fitted generator, because it conflicts with using Kelvins only for plausibility checks.
+  - *Rejected:* a Kelvins-fitted generator, because it conflicts with using Kelvins only for plausibility checks. (0005 later let Kelvins set the starting covariances and the shrink of both generators, once.)

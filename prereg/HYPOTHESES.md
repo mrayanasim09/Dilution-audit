@@ -25,7 +25,7 @@ When does an adaptive wait-or-maneuver policy lose its fuel advantage over the b
 | k | Miscalibration scale on *sigma*: reported covariance = k² × true covariance (k < 1 means overconfident, k > 1 means conservative) |
 | Collision | True miss distance, after any burn, < hard-body radius, using the simulator's ground truth |
 | Risk(π) | True collision rate of policy π, estimated as in §7 |
-| Fuel(π) | Mean Δv (or Δm) per event of the population in §8 |
+| Fuel(π) | Mean Δv per event of the population in §8 |
 
 ## 4. Policies compared
 

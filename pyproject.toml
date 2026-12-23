@@ -43,7 +43,8 @@ path = "src/dilution_audit/__init__.py"
 packages = ["src/dilution_audit"]
 
 [tool.hatch.build.targets.sdist]
-exclude = ["/tests", "/scripts"]  # NASA-derived test data is not MIT; see tests/data/NOTICE
+# An allowlist: NASA-derived test data is not MIT (tests/data/NOTICE), and local files stay out.
+include = ["/src", "/CHANGELOG.md", "/CITATION.cff"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
