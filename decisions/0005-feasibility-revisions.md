@@ -1,6 +1,6 @@
 # 0005: Revisions after feasibility runs
 
-Date: 2026-12-22 · Status: accepted · Amends 0002 to 0004
+Date: 2026-12-22 · Status: accepted, amended by [0006](0006-design-review.md) · Amends 0002 to 0004
 
 Feasibility simulations on the proposed population were run before registration. They use a simplified Pc formula and a small tabular policy, so they show how the design behaves and are not results. The pre-registration discloses them, and their seeds are not reused.
 

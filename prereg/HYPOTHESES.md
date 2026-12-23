@@ -1,93 +1,97 @@
-# Pre-registration: Calibration-Robustness of Collision-Avoidance Decisions
+# Pre-registration: What Fails First When the Covariance Is Wrong?
 
-> **Do not register this version.** A review found that the burn direction in §8 is wrong and that H2 is already decided by the feasibility runs. A replacement is proposed in [decision 0006](../decisions/0006-design-review.md) and is not yet accepted. The text below is unchanged.
-
-**Status: DRAFT, not yet registered.** It becomes binding when it is tagged `prereg-v1` and posted on OSF, before any full parameter sweep. Feasibility runs were seen before registration: on the first proposed population, which informed H1, H2, §5 and §8, and once on the final values of §8, after which nothing was changed. They are summarised in [decision 0005](../decisions/0005-feasibility-revisions.md); their seeds are not reused. Changes after registration are listed in the deviations log at the end, each with a reason.
+**Status: DRAFT, not yet registered.** It becomes binding when it is tagged `prereg-v1` and posted on OSF, before the full experiment. Runs already seen are listed in §12, and their seeds are not reused. The reasons for each choice are in [decision 0006](../decisions/0006-design-review.md). Changes after registration go in the deviations log at the end, each with a reason.
 
 ## 1. Research question
 
-When does an adaptive wait-or-maneuver policy lose its fuel advantage over the best cutoff-rule baseline if the tracking covariance is miscalibrated? How does the answer depend on the probability-dilution regime?
+When the reported covariance is wrong, what fails first: the decision to burn, or the size of the burn? And how much of the protection of an adaptive wait-or-maneuver policy does a simple tuned rule give?
 
-## 2. Hypotheses
+The first question is answered by a measurement (§6), which leads the paper. The second is answered by the only hypothesis (§2, §5).
 
-- **H1.** Under a calibrated covariance (k = 1), the relative fuel saving S = 1 − Fuel(adaptive)/Fuel(B*) differs between the diluted and robust regimes by more than 3 percentage points, in either direction, and the risk condition of §5.3 holds in each regime. A 95% band for the difference that lies wholly within ±3 points is reported as "no meaningful difference"; anything else is inconclusive. The margin is half the ~6% saving in Kuhl et al. Table 4, and was set after feasibility runs.
-- **H2.** For at least one k in the primary range [0.5, 2] and one regime, the advantage is *lost* (§5.3). If every cell *holds*, H2 is rejected.
-- **H3.** The H1 and H2 verdicts are the same under two covariance-update models that share one event population. Policies are re-tuned within each.
-- **Null results.** A null result for any hypothesis is reported in full and counts as a publishable outcome.
+## 2. Hypothesis
+
+- **H1.** When both sides are tuned to keep true risk under one cap for every k in {0.5, 0.71, 1}, the best static rule needs at most 5% more fuel than the MDP.
+- Supported, refuted and inconclusive are defined in §5. Each outcome is reported in full and counts as publishable.
+- Meeting the cap is a constraint, not a finding: a policy that inflates sigma by c at scale k is the same policy as the plain one at c·k.
 
 ## 3. Definitions
 
 | Symbol | Definition |
 |---|---|
-| Pc | 2D probability of collision at TCA, computed from *observed* state and covariance |
-| s | Signed dilution coordinate, `s = log10(σ / σ_at_max_Pc)` |
-| Regime | Diluted when s > 0, robust when s ≤ 0. Fixed once per event, before any decision: s is computed at the first CDM from the *estimated* miss and the *true* (unscaled) covariance, and does not change with k. An estimated miss inside the hard-body radius counts as diluted |
-| Policy's dilution bucket | The same coordinate computed from the *reported* covariance. This is the only version a policy sees, and it shifts by log10(k) |
-| Pc_max / Pc | Severity measure, reported only and never used to define regimes |
+| Pc | 2D probability of collision at TCA, computed from the *reported* state and covariance unless "true" is stated |
 | k | Miscalibration scale on *sigma*: reported covariance = k² × true covariance (k < 1 means overconfident, k > 1 means conservative) |
-| Collision | True miss distance, after any burn, < hard-body radius, using the simulator's ground truth |
-| Risk(π) | True collision rate of policy π, estimated as in §7 |
+| Risk(π) | Mean *true* Pc after the policy's decision (§7) |
 | Fuel(π) | Mean Δv per event of the population in §8 |
+| Cap | Risk at k = 1 of the reference rule R₀: t_c = 24 h, p\* = 1e-4, no inflation, burn goal 3.2e-6. Computed once per generator on separate seeds and then fixed as a number |
+| s | Signed dilution coordinate, `s = log10(σ / σ_at_max_Pc)`, from the *reported* covariance |
+| Regime | Diluted when s > 0 at the first CDM, robust when s ≤ 0. A descriptive breakdown only |
+
+R₀ combines a decision 24 h before TCA, which Ferrara et al. (arXiv:2508.05876) describe as NASA's recommended procedure, with NASA's recommended mitigation threshold (CA Handbook Rev 2, Vol. 1, PDF p. 46).
 
 ## 4. Policies compared
 
-- **Baseline family (279 rules).** Maneuver at the first CDM epoch at or after cutoff t_c where Pc ≥ p*. The grid is t_c ∈ {72, 64, 56, 48, 40, 32, 24, 16, 8} h × 31 thresholds p*, evenly spaced in log from 1e-5 to 1e-2 (10 per decade).
-  - The t_c set is the nine rule-based planners of Kuhl et al. (arXiv:2501.02667, Table 4). G5 uses those nine rules with p* = 1e-5. t_c = 72 h is "first alert" because the first CDM arrives at 72 h, and t_c = 24 h is the cut-off policy of Ferrara et al. (arXiv:2508.05876).
-  - The grid contains p* = 1e-5 (Kuhl et al.) and p* = 1e-4 (NASA's recommended mitigation threshold, CA Handbook Rev 2, Vol. 1, PDF p. 46).
-  - Thresholds above 1e-4 are included because they can give a cheaper rule at the same risk limit. A larger family makes the best baseline harder to beat, so the comparison is conservative.
-- **Adaptive policy.** Backward-induction MDP. Its state is the Pc bucket, the time-to-TCA epoch, the maneuver-taken flag and the *observed* dilution bucket. The state also holds the regime label from the first reported CDM, which selects the risk weight (§5.1).
-- **Ablation.** The same MDP without the dilution bucket. It keeps the regime label only to select the risk weight, so it is a time-varying Pc threshold.
+- **Static rules.** Maneuver at the first CDM at or after cutoff t_c where Pc ≥ p\*. The grid is t_c ∈ {72, 64, 56, 48, 40, 32, 24, 16, 8} h × 31 thresholds p\*, evenly spaced in log from 1e-5 to 1e-2: 279 rules. The nine cutoffs are the rule-based planners of Kuhl et al. (arXiv:2501.02667, Table 4).
+- **MDP.** Backward induction on binned states: time to TCA, Pc and burn cost. The true k is hidden from it.
+- **Freedoms, the same for both sides:**
+  - inflate the reported sigma by {1, 1.41, 2} before using it;
+  - size burns to a Pc of {3.2e-6, 1e-5, 3e-5, 1e-4};
+  - mix any two of its candidate policies at random with fixed shares. The candidates are the 279 rules at the 12 settings above, or every MDP trained at those settings while its risk weights are searched.
+- **MDP grid.** It is refined, on tuning seeds at k = 1, until doubling the Pc bins, the burn-cost bins or the training events each changes fuel at the cap by less than 1%. The convergence table is published.
+- **Ablation, at k = 1 only.** The MDP with a dilution bucket added to its state.
 
-## 5. Primary estimand: fuel advantage at matched risk
+## 5. Test of H1
 
-1. **Tuning (calibrated covariance, tuning seeds only).** The *best baseline* B* is the family member with the lowest fuel whose Risk ≤ ρ. **ρ = Risk of the reference rule R₀ (t_c = 24 h, p* = 1e-4)**: a decision 24 h before TCA, which Ferrara et al. describe as NASA's recommended procedure, combined with NASA's mitigation threshold. Sensitivity analyses: ρ from (48 h, 1e-4), because Hejduk & Snow (2019) put the commitment point near 2 days to TCA, and ρ from (24 h, 1e-5). The adaptive policy has one risk weight per regime label. Bisection gives two neighbouring weights whose tuning risks bracket B*'s in that regime. Reported fuel and risk are the fixed weighted average of the two policies' results that equals B*'s tuning risk. The number of tuning events is fixed so that the standard error of the log risk ratio is ≤ 0.005 in each regime. The averaging weight is frozen with the policies. Both policies are then **frozen**.
-2. **Evaluation (evaluation seeds, disjoint from tuning seeds).** For each miscalibration level k and dilution regime, both frozen policies act on the same miscalibrated observed quantities. We estimate:
-   - ΔF(k) = Fuel(B*) − Fuel(adaptive)
-   - S(k) = 1 − Fuel(adaptive)/Fuel(B*)
-   - ΔR(k) = Risk(adaptive) − Risk(B*)
-   - **Co-primary, without a hypothesis:** Risk(π, k)/Risk(π, 1) for each policy and regime, because miscalibration can hurt both policies together while their difference barely moves.
+1. **Tuning (tuning seeds).** Each side takes the candidate or mixture with the least fuel, averaged over k ∈ {0.5, 0.71, 1}, whose risk is at or below the cap at each of the three k. The MDP trains on events with k drawn equally from the three values. It has one non-negative risk weight per k, and a k whose cap does not bind gets weight zero. One weight shared by all k would spend its fuel at the wrong k and favour the rule.
+2. **Evaluation (fresh seeds).** Q = Fuel(rule) / Fuel(MDP), each averaged over the three k. At least 10 pairs of tuning and evaluation seeds, tuned again in each pair. The interval is a two-sided 95% t interval on log Q over the pairs.
+3. **Valid** only if, for each side and each k, the upper bound of a one-sided 95% t interval for risk is at most 1.10 times the cap. If not, H1 is reported as not tested.
+4. **Verdict.**
+   - *Supported:* the upper bound of Q is at most 1.05 in both G-A and G-B.
+   - *Refuted:* the lower bound of Q is above 1.05 in G-A or in G-B.
+   - *Inconclusive:* otherwise.
 
-   The grid is k ∈ {0.5, 0.71, 1, 1.41, 2}, and {0.1, 0.2, 3, 5} for the stress test.
-3. **Verdict per cell.** The two conditions are (a) ΔF(k) > 0 and (b) **Risk(adaptive)/Risk(B*) ≤ δ = 1.10**, tested on the log risk ratio with simultaneous 95% bands. A cell is
-   - *holds* when the lower ΔF band is above 0 **and** the upper risk-ratio band is at or below 1.10;
-   - *lost* when the ΔF band is wholly at or below 0 **or** the risk-ratio band is wholly above 1.10;
-   - *inconclusive* otherwise, or when either policy's risk has a relative standard error above 10%.
+   No correction for two generators is needed: support needs both, and each wrong refutation has a chance of at most 2.5%.
+5. **Why 5%.** The largest fuel saving of any planner over the best rule in Kuhl et al. Table 4 is about 6%, on safe encounters. A gap of 5% or less therefore means that the tuned rule gives up less than the best published saving. It is a judgement. With the precision of §7, a true Q up to about 1.03 can be supported and one from about 1.07 can be refuted. The measured Q and its interval are published, so readers can apply their own margin.
 
-   The margin is relative because absolute risk differs by orders of magnitude between regimes. The value 1.10 is a judgement. The full risk-ratio curve is published so readers can apply their own margin.
-4. **Threshold k\*** is reported per regime as two numbers: k\*₋ (below 1) and k\*₊ (above 1). Each is where the *estimated* curve first crosses ΔF = 0 or a risk ratio of 1.10, moving away from k = 1. It is reported with a bootstrap CI and the condition that failed, or as "beyond range". It describes the curve; H2 itself is decided by the *lost* cells.
+## 6. Main measurement: decision error against burn-size error
 
-B* is selected under calibrated conditions because a real operator does not know the covariance is miscalibrated.
+No hypothesis is attached. Three policies are used: R₀, the best rule and the MDP, the last two tuned at k = 1 to the cap with the freedoms of §4, then **frozen**.
 
-## 6. Secondary analyses (pre-specified, reported regardless of outcome)
+- **R(d, b)** is the risk when the decision uses covariance d and the burn size uses covariance b, each reported (r) or true (t, meaning k = 1). The policy's own inflation applies to both. If the decision says burn but the size comes out as zero, it counts as no burn and monitoring continues.
+- **Two orders.** Decision first: R(r,t) − R(t,t), then sizing R(r,r) − R(r,t). Sizing first: R(t,r) − R(t,t), then decision R(r,r) − R(t,r).
+- **Shares.** The decision share is the mean of its two values, and so is the sizing share. They add up to R(r,r) − R(t,t). All four risks and the interaction are published. The same split is reported for fuel.
+- **Headline cells.** Risk in G-A at k = 0.5 and k = 0.71 on both axes, for the three policies: six cells. "Burn size fails first" is claimed in a cell only if sizing adds more risk than the decision in *both* orders, and the reverse for the decision. Each difference is judged with a t interval over the seed pairs, simultaneous over the six cells (Bonferroni, 95%). Otherwise the cell is reported as "no clear order".
 
-- **Pareto-frontier gap.** Fuel-vs-risk frontiers of the whole baseline family against the adaptive policy swept over its risk weight, compared at Risk(B*).
-- **Oracle baseline.** ΔF and ΔR against the best baseline *per cell* (a baseline that knows the miscalibration). This is a conservative comparison.
-- **Dilution ablation.** The adaptive policy with and without the dilution bucket.
-- **Covariance size.** S and the risk ratio by secondary long-axis sigma at 72 h (< 1 km, 1–10 km, > 10 km), with risk re-matched to B* within each band. Same verdict rules, no bearing on H1–H3. In feasibility runs most of the saving came from the largest band, so the overall saving depends on the population.
-- **Burns sized from the true covariance**, to separate decision errors from burn-sizing errors.
+Everything below is descriptive, with unadjusted 95% intervals:
+
+- the split at k ∈ {1.41, 2} on both axes, at k ∈ {0.5, 2} on the long axis only, and at k ∈ {0.5, 2} on the short axis only;
+- Risk/cap for each policy and k, reported before any fuel comparison. Fuel is in cm/s, with the share of the 1% most expensive events;
+- a breakdown by regime;
+- the headline cells and Q at k = 1 with a fixed hard-body radius of 5.6 m, the Kelvins median.
 
 ## 7. Statistical plan
 
 - **Risk estimate.** Risk is the mean *true* Pc after the decision, computed with the exact Pc and the true covariance. This is the expected collision rate given the data, with less noise than counting collisions. Counted collisions are a check and must agree within 3 standard errors.
-- Bootstrap with **simultaneous 95% bands** across all cells of the boundary map: whole events are resampled, paired across policies and k, with a studentised max-statistic. Tuning and evaluation are repeated over at least 10 seed pairs, and the bands include tuning noise.
-- **Events per cell, N.** A pilot run on pilot-only seeds measures the variance. N is then fixed so that, in the calibrated cell, (a) the half-width of the ΔF band is ≤ 1% of Fuel(B*), because the largest saving over the best rule in Kuhl et al. Table 4 is about 6%, on safe encounters; (b) the half-width of the log-risk-ratio band is ≤ log(1.05), about half the margin; and (c) the half-width for S(diluted) − S(robust) is ≤ 1 percentage point. N is recorded here *before* the full sweep. Other cells report the precision they achieve.
-- Every CI that crosses zero is flagged.
+- **Pairing.** Both sides, and all k, use the same events within a seed pair.
+- **Events per seed, N.** A pilot at k = 1 on pilot-only seeds fixes N so that (a) the 95% interval of Q has a half-width of at most 2%, and (b) each policy's risk has a standard error of at most 3% over the seed pairs. N and the cap are recorded here *before* the full experiment.
+- Seed pairs are independent, so the intervals include tuning noise.
 
 ## 8. Scenario generators
 
-- **Event population (both generators).** An event is one conjunction whose calibrated Pc at the first CDM (72 h) is at least 1e-7, which is 1/100 of the lowest baseline threshold. Covariances are drawn from the distributions below, which describe events *passing* that floor. Given the covariance, the estimated miss at 72 h is uniform over the region where Pc ≥ 1e-7. Later estimates follow m(i+1) = m(i) + N(0, Σ(i) − Σ(i+1)), and the true miss is the last estimate plus N(0, Σ(last)).
+- **Event population (both generators).** An event is one conjunction whose calibrated Pc at the first CDM (72 h) is at least 1e-7, which is 1/100 of the lowest rule threshold. Covariances are drawn from the distributions below, which describe events *passing* that floor. Given the covariance, the estimated miss at 72 h is uniform over the region where Pc ≥ 1e-7. Later estimates follow m(i+1) = m(i) + N(0, Σ(i) − Σ(i+1)), and the true miss is the last estimate plus N(0, Σ(last)).
 
   | Quantity | Value | Basis |
   |---|---|---|
   | Hard-body radius | Sum of two radii, each U(5, 10) m | Kuhl et al., Algorithm 7 |
   | Secondary sigma at 72 h, long axis | Log-uniform, 370 m to 75 km | Set from Kelvins (5th to 95th percentile) |
-  | Short/long axis ratio | Log-uniform, 0.0017 to 0.19, random orientation | Set from Kelvins (5th to 95th percentile) |
+  | Short/long axis ratio | Log-uniform, 0.0017 to 0.19 | Set from Kelvins (5th to 95th percentile) |
+  | Long axis and ratio together | Drawn jointly: normal copula with correlation −0.66 | Gives the Kelvins rank correlation of −0.64 |
+  | Orientation | Long axis along the burn axis of §10 | Kelvins: 0.33° between them (median), 4.9° (95th percentile) |
   | Primary sigma at 72 h | Log-uniform, 5 to 48 m, isotropic | Set from Kelvins (5th to 95th percentile) |
 
 - **G-A (primary), multiplicative-update model.** CDMs every 8 h from 72 h to 8 h. The primary covariance is scaled by (1 − k_c), k_c = 0.05, at every update. The secondary is observed with p_obs = 0.5, and each observation scales its covariance by (1 − k_d)^4.5, k_d ~ U(0.05, 0.3). The form is that of Kuhl et al. (Eqs. 7–9 and Table 5; the factors act on the covariance, not on sigma). The power 4.5 is ours: it matches the median shrink from 72 h to 8 h to Kelvins (0.61 decades of sigma, against 0.16 with the published factors). A log-Pc random walk is not used.
   - **Estimate errors are sequential:** the errors behind the population rule above satisfy e(i) = e(i+1) + N(0, Σ(i) − Σ(i+1)), where i+1 is the next, later CDM. Kuhl et al. draw each epoch independently around the truth. Nine such draws together hold several times the information the last covariance claims, which would favour waiting. The G5 replication follows their Algorithm 7 instead: independent draws, with the covariance grown backwards from TCA by (1 + k).
   - The G5 replication keeps the published factors, without the power.
-- **G-B (for H3), Kalman process-noise model.** The covariance at TCA shrinks only through linear-Gaussian measurement updates, and process noise adds uncertainty that no early observation can remove (process noise is the covariance-tuning mechanism of Zaidi & Hejduk 2016). It differs from G-A in two ways: the size and direction of each shrink depend on the measurement geometry, and observation times are irregular. Estimate errors follow the same sequential rule. G-A and G-B share one population and a similar median shrink, so H3 tests the update mechanism only, not independence in general.
+- **G-B (H1 only), Kalman process-noise model.** The covariance at TCA shrinks only through linear-Gaussian measurement updates, and process noise adds uncertainty that no early observation can remove (process noise is the covariance-tuning mechanism of Zaidi & Hejduk 2016). It differs from G-A in two ways: the size and direction of each shrink depend on the measurement geometry, and observation times are irregular. Estimate errors follow the same sequential rule. G-A and G-B share one population and a similar median shrink, so agreement between them shows robustness to the update mechanism only, not independence in general.
 
   | Quantity | Value | Basis |
   |---|---|---|
@@ -101,24 +105,36 @@ B* is selected under calibrated conditions because a real operator does not know
   - *Pass if* the medians of the secondary long axis, the axis ratio and the primary sigma are within a factor of 2 of the values first proposed (100 m to 5 km, 0.05 to 1, 10 to 100 m); the median combined shrink is within ±0.1 decade of G-A's; and the median of d²/(d² + 2 ln(Pc/1e-7)), which is 0.5 for a uniform miss, is between 0.35 and 0.65.
   - *If it fails,* Kelvins sets the failed inputs once: each failed range becomes log-uniform between the 5th and 95th Kelvins percentiles, and a failed shrink is matched to the Kelvins median in G-A and G-B. This rule was fixed before the data was downloaded.
   - *Result (2026-12-24):* the projection and the uniform-miss test passed. The three covariance inputs and the shrink failed, so Kelvins set them, before any policy was run on the new values. See [`validation/kelvins_plausibility.md`](../validation/kelvins_plausibility.md).
+  - *Added after that check:* the joint draw and the orientation in the first table. Both describe the starting covariance and come from the same sample. No policy has been run with the joint draw.
   - Reported covariances may themselves be miscalibrated, so this checks plausibility, not truth.
 
 ## 9. Miscalibration
 
-- **Primary:** scalar scale k ∈ [0.5, 2] on sigma, so the covariance is multiplied by k² (k < 1 is undersized, k > 1 oversized). Zaidi & Hejduk (2016) state, without giving data, that undersized covariances are far more common in practice than oversized ones, so k < 1 is the operationally important side. Both sides are still reported.
-- **Stress test:** k ∈ [0.1, 5], reported separately. Both ranges are design choices. For scale, the tuning example in Zaidi & Hejduk (2016) raised sigma by factors of 3.5, 2 and 8 (radial, in-track, cross-track), which corresponds to k of about 0.29, 0.5 and 0.13 before tuning.
-- **Not in this registration:** mean bias and directional bias.
+- A scale k on sigma, constant over an event. On both axes: k ∈ {0.5, 0.71, 1, 1.41, 2}. On one axis only: k ∈ {0.5, 2}.
+- **Why this range.** H1 uses k ≤ 1 because Zaidi & Hejduk (2016) state that undersized covariances are far more common in practice.
+  - *Measured.* [Reihs et al. (2017)](https://conference.sdo.esoc.esa.int/proceedings/sdc7/paper/449/SDC7-paper449.pdf) compared the CDM covariances of four ESA satellites with their operational orbits. Sigma needed factors of about 1.25 to 1.9 (radial) and 1.45 to 1.7 (along-track), which is k of about 0.53 to 0.80.
+  - *Used in practice.* The scaled-Pc method [typically searches factors of 0.25 to 4 on sigma](https://www.eusst.eu/sites/default/files/documents/ICSSA-22_CONAN.pdf). NASA CARA calls the wider range of 0.2 to 5 [unrealistically large for nearly all cases](https://ntrs.nasa.gov/api/citations/20160001874/downloads/20160001874.pdf).
+- **Limits of that evidence.** The four satellites are well tracked. Debris, which dominates the combined covariance, may be worse. The same paper found different factors per axis, so the one-axis cases are included. The k grid is a design choice and not a distribution of real errors.
+- Not covered: bias in the mean, and errors that change during an event.
 - Every transformed covariance must pass a positive-definiteness check.
 
 ## 10. Maneuver model and limitations (stated in advance)
 
-Impulsive single burn, Δm ≈ Δv × lead time, covariance unchanged after the burn. The burn is sized from the *reported* covariance, for every policy, to bring the reported Pc down to 1e-4 × 10^−1.5 ≈ 3.2e-6. That is NASA's recommended post-mitigation goal (CA Handbook Rev 2, Vol. 1, PDF p. 46). It moves the miss along one fixed encounter-plane axis, in whichever direction needs less Δv. No policy may maneuver when the reported Pc is already at or below that goal. A collision is judged on the true miss after the burn.
+Impulsive single burn, Δm ≈ Δv × lead time, covariance unchanged after the burn. The burn is sized from the *reported* covariance, for every policy, to bring the reported Pc down to the policy's burn goal (§4). The lowest goal, 1e-4 × 10^−1.5 ≈ 3.2e-6, is NASA's recommended post-mitigation goal (CA Handbook Rev 2, Vol. 1, PDF p. 46). The burn moves the miss along one encounter-plane axis, the secondary's long axis, in whichever direction needs less Δv. The factor between Δv × lead time and Δm is set to 1, so ratios of fuel are meaningful and values in cm/s are indicative. No policy may maneuver when the reported Pc is already at or below that goal. A collision is judged on the true miss after the burn.
 
 No claims are made about real operators or real fleets. All claims are conditional on the generator and these assumptions.
 
-## 11. Validation gates (all must pass before the full sweep)
+## 11. Validation gates (all must pass before the full experiment)
 
 G1 NASA CARA 2D Pc test cases · G2 agreement with independent Pc implementations · G3 Monte Carlo vs analytic Pc within 3 SE · G4 hand-traced 3-epoch toy MDP (plus a closed-form 2-epoch anchor) · G5 replication of the Kuhl et al. baseline · G6 one-command figure regeneration.
+
+## 12. Seen before registration
+
+- Feasibility runs of earlier designs: [decision 0005](../decisions/0005-feasibility-revisions.md), `scripts/feasibility.py`.
+- Design-review runs: [decision 0006](../decisions/0006-design-review.md), section 3, `scripts/design_review.py`. They matter for this design:
+  - *H1 at k = 1 only.* With sigma ×1.41 and a burn goal of 3e-5 on both sides, two mixed rules and the MDP used almost the same fuel. This makes support for H1 likely at k = 1. Nothing is known for tuning over several k: **no such MDP has been run.**
+  - *Main measurement.* The best rule was run at other k with burns sized from the reported and from the true covariance. The closed form P(Gk²/P)^(k²) for the risk left after a burn was also known. So a large share for burn size at k = 0.5 is expected for the rule. No split has been computed for the MDP.
+- Kelvins input checks: [`validation/kelvins_plausibility.md`](../validation/kelvins_plausibility.md).
 
 ## Deviations log
 

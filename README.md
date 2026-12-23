@@ -1,8 +1,8 @@
 # Dilution-audit
 
-**Stress-test satellite collision-avoidance decision policies against covariance miscalibration, split by probability-dilution regime.**
+**Stress-test satellite collision-avoidance decision policies against a wrong tracking covariance.**
 
-> Status: pre-alpha (Phase 1 complete: Pc code and gates G1–G3). No results yet. The study design in [`prereg/HYPOTHESES.md`](prereg/HYPOTHESES.md) is a draft and is being revised ([decision 0006](decisions/0006-design-review.md)). It will be registered on OSF before the full experiment is run. Progress against the validation gates is tracked in [`ROADMAP.md`](ROADMAP.md).
+> Status: pre-alpha (Phase 1 complete: Pc code and gates G1–G3). No results yet. The study design in [`prereg/HYPOTHESES.md`](prereg/HYPOTHESES.md) is a draft. It will be registered on OSF before the full experiment is run. Progress against the validation gates is tracked in [`ROADMAP.md`](ROADMAP.md).
 
 ## The question
 
@@ -10,12 +10,13 @@ Operators decide whether to wait or to maneuver from the probability of collisio
 
 - Kuhl et al., arXiv:2501.02667
 - Ferrara et al., arXiv:2508.05876
+- Kim et al., arXiv:2609.13428
 
-Those policies, however, trust the covariance they are given. When the uncertainty is large, Pc is *diluted*: it shrinks because the data are poor, not because the encounter is safe. Hejduk, Snow and Newman (2019) analyse this case.
+Those policies, however, trust the covariance they are given. It is used twice: to decide whether to burn, and to size the burn. When the uncertainty is large, Pc is *diluted*: it shrinks because the data are poor, not because the encounter is safe. Hejduk, Snow and Newman (2019) analyse this case.
 
 This project asks:
 
-> When the covariance is wrong, where does an adaptive policy's fuel advantage hold, where does it vanish, and where does it reverse? And how does that depend on the dilution regime?
+> When the reported covariance is wrong, what fails first: the decision to burn, or the size of the burn? And how much of the protection of an adaptive policy does a simple tuned rule give?
 
 ## What the package will do
 
@@ -23,8 +24,8 @@ This project asks:
 
 - applies controlled covariance miscalibration (a scale factor on sigma),
 - keeps **observed** and **true** quantities separate (policies see only observed values, and scoring uses only true ones),
-- stratifies results by a signed dilution coordinate,
-- produces a **boundary map** of where the policy's advantage holds, with simultaneous confidence bands.
+- splits the added risk into a **decision error** and a **burn-size error**,
+- breaks results down by a signed dilution coordinate.
 
 Planned interface (not final):
 
@@ -39,7 +40,7 @@ class MyPolicy(Policy):
 report = audit(
     MyPolicy(), scenarios="synthetic:v1", miscalibration=["scale:0.5..2.0"], seeds=range(5)
 )
-report.boundary_map("scale")
+report.error_split("scale")
 ```
 
 ## How correctness is checked

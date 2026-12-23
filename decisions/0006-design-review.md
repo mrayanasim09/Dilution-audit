@@ -1,8 +1,8 @@
-# 0006: Design review and proposed new design
+# 0006: Design review and new design
 
-Date: 2026-12-24 · Status: **proposed, not accepted** · Would amend 0002 to 0005
+Date: 2026-12-24 · Status: **accepted**, with the changes in section 5 · Amends 0002 to 0005
 
-An internal critical review tried to break the design before registration. Its evidence was checked again before anything was written here. Part 1 corrects facts. Part 2 is a proposal: it changes nothing in `prereg/HYPOTHESES.md` until it is accepted.
+An internal critical review tried to break the design before registration. Its evidence was checked again before anything was written here. Part 1 corrects facts. Part 2 is the proposal as it was first written. Sections 4 and 5 record what was decided and changed. The binding text is `prereg/HYPOTHESES.md`.
 
 ## 1. What was wrong
 
@@ -77,9 +77,21 @@ Policies tuned at k = 1 and run at other k (G-A). Fuel / risk, relative to the b
 
 Other rules, including some tuned at k = 0.5 to a looser cap, and the best rule with burns sized from the true covariance were also seen. **No MDP tuned over several k has been run. It must not be run before registration, because that is H1.**
 
-## 4. To decide before registering
+## 4. Decisions (2026-12-24)
 
-1. Accept, change or reject the new question and H1.
-2. The 5% margin. It is about 0.01 cm/s per event in the aligned geometry.
-3. The range of k. Zaidi & Hejduk (2016) give one tuning example, not a distribution.
-4. Which part leads the paper: H1, or the split between decision error and burn-size error.
+| Point | Decision | Why |
+|---|---|---|
+| New question and H1 | Accepted, with the changes in section 5 | The old H2 was already decided, and the old H1 compared sides with unequal freedoms. The new H1 has not been run, except for its k = 1 part |
+| Margin | 5%, kept | It is just below the largest published saving over the best rule (about 6%, Kuhl et al. Table 4), and a half-width of 2% can resolve it. A larger margin would let a real published gain count as "no loss". A smaller one could not be tested at this precision |
+| Range of k | {0.5, 0.71, 1} for H1 and 0.5 to 2 for the split, kept | Reihs et al. (2017) measured factors on sigma of about 1.25 to 1.9 for four ESA satellites, which is k of 0.53 to 0.80. NASA CARA calls the wider range of 0.2 to 5 unrealistically large for nearly all cases. Sources and limits: section 9 of the pre-registration |
+| What leads the paper | The split between decision error and burn-size error | It was not found in earlier work, it applies to any policy, and it gives a result whichever way H1 goes. H1 stays the only confirmatory test |
+
+A further close paper was found: [Kim, Eddy & Kochenderfer (2026)](https://arxiv.org/abs/2609.13428), a chance-constrained planner tested on eight NASA CARA conjunctions. It varies tracking quality and cadence, holds the burn at 0.1 m/s, and does not report a case where the planner is given a wrong covariance. It must be cited, and it makes the burn-size half of the question the clearer gap. The search used two search engines and was still short.
+
+## 5. Changes to the proposal in section 2
+
+1. **One risk weight per k for the MDP.** With one shared weight, the MDP could not aim its fuel at the k whose cap binds, which would have favoured the rule and H1.
+2. **Mixing is defined the same way for both sides,** over all their candidates.
+3. **Only six cells are tested in the split:** risk in G-A at k = 0.5 and 0.71 for three policies, with one correction for all six. The rest is descriptive.
+4. **Intervals are t intervals over seed pairs,** instead of a bootstrap across a map (0002), because the map is dropped.
+5. **Axis length and ratio are drawn from a normal copula with correlation −0.66.** The short axis then runs from 12 to 764 m (5th to 95th percentile), against 12 to 669 m in Kelvins. Independent draws gave 3 to 2,910 m (`scripts/check_kelvins.py`).

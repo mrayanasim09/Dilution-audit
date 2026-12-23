@@ -31,11 +31,20 @@ Both were made before any policy was run on the new values.
 
 ## Direction of the long axis
 
-Added on 2026-12-24, after the check. The angle between the target's along-track direction and the secondary's long axis, both in the encounter plane, is 0.33° (median), 2.6° (90%), 4.9° (95%) and 25° (99%). The generator's random orientation does not match this ([decision 0006](../decisions/0006-design-review.md)).
+Added on 2026-12-24, after the check. The angle between the target's along-track direction and the secondary's long axis, both in the encounter plane, is 0.33° (median), 2.6° (90%), 4.9° (95%) and 25° (99%). The generator first used a random orientation. It now puts the long axis on the burn axis ([decision 0006](../decisions/0006-design-review.md)).
+
+## Axis length and ratio together
+
+Added on 2026-12-24, after the check. In Kelvins the long axis and the axis ratio have a rank correlation of −0.64: long covariances are thinner. The generator now draws them from a normal copula with correlation −0.66, which gives that rank correlation. No policy has been run with this draw.
+
+| Short axis at 72 h (m) | 5% | 50% | 95% |
+|---|---|---|---|
+| Kelvins | 12 | 102 | 669 |
+| Generator, drawn together | 12 | 95 | 764 |
+| Generator, drawn separately (before) | 3 | 95 | 2,910 |
 
 ## Limits
 
-- The generator draws the long axis and the axis ratio independently. In Kelvins they are correlated (rank correlation −0.64), so the generator's short axes are more spread out than the real ones.
 - The primary's own shrink (median 0.49 decades) is not matched. The secondary dominates the combined covariance.
-- The hard-body radius was not part of the check. The generator uses 10 to 20 m (Kuhl et al.); the Kelvins sample has a median of 5.6 m.
+- The hard-body radius was not part of the check. The generator uses 10 to 20 m (Kuhl et al.); the Kelvins sample has a median of 5.6 m, which is a sensitivity case in the pre-registration.
 - Reported covariances may themselves be miscalibrated, so this shows plausibility, not truth.

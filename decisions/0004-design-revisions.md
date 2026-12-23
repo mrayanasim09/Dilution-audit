@@ -1,6 +1,6 @@
 # 0004: Design revisions before registration
 
-Date: 2026-12-22 · Status: accepted, amended by [0005](0005-feasibility-revisions.md) · Amends 0002 and 0003
+Date: 2026-12-22 · Status: accepted, amended by [0005](0005-feasibility-revisions.md) and [0006](0006-design-review.md) · Amends 0002 and 0003
 
 A design review before registration found definitions that could not be tested as written, and choices that favoured one side. The full wording is in `prereg/HYPOTHESES.md`.
 

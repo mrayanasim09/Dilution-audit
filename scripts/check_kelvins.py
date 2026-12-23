@@ -13,7 +13,7 @@ import csv
 import sys
 
 import numpy as np
-from scipy.stats import spearmanr
+from scipy.stats import norm, spearmanr
 
 from dilution_audit.pc import pc_circle_many
 
@@ -31,6 +31,8 @@ PRIOR = {
     "short/long axis ratio": (0.05, 1.0),
     "primary sigma (m)": (10.0, 100.0),
 }
+# The ranges it set for the long axis and the ratio.
+NEW = ((370.0, 75_000.0), (0.0017, 0.19))
 
 
 def load(path: str) -> dict[str, np.ndarray]:
@@ -153,6 +155,13 @@ def main(path: str) -> None:
     bands = [np.mean(long < 1e3), np.mean((long >= 1e3) & (long < 1e4)), np.mean(long >= 1e4)]
     print("long axis < 1 km, 1-10 km, > 10 km:", " ".join(f"{b:.0%}" for b in bands))
     print(f"rank correlation of long axis and ratio: {spearmanr(long, ratio)[0]:.2f}")
+    # Generator: log-uniform margins (5th to 95th percentile), joined by a normal copula.
+    print("short axis, 5/50/95%:", np.round(np.percentile(eig[:, 0], [5, 50, 95]), 1), end="")
+    for r in (0.0, -0.66):
+        z = rng.multivariate_normal([0, 0], [[1, r], [r, 1]], 400_000)
+        short = np.prod([a * (b / a) ** norm.cdf(z[:, i]) for i, (a, b) in enumerate(NEW)], 0)
+        print(f"; copula {r}", np.round(np.percentile(short, [5, 50, 95]), 1), end="")
+    print()
     print(f"hard-body radius: median {np.median(hbr):.2f} m")
 
     long_axis = np.linalg.eigh(g["secondary"][first])[1][:, :, 1]

@@ -1,6 +1,6 @@
 # 0003: Baseline grid, ρ, δ, precision target, second generator
 
-Date: 2026-12-22 · Status: accepted, amended by [0004](0004-design-revisions.md) and [0005](0005-feasibility-revisions.md)
+Date: 2026-12-22 · Status: accepted, amended by [0004](0004-design-revisions.md), [0005](0005-feasibility-revisions.md) and [0006](0006-design-review.md)
 
 | Item | Choice | Evidence / reason | Rejected alternative |
 |---|---|---|---|
