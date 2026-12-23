@@ -134,6 +134,7 @@ def observe(miss, cov, hbr, k):
         "risk_burn": np.minimum(peak_true * np.exp(-quad(w_true, after) / 2), 1),
         "risk_wait": np.minimum(peak_true[:, -1] * np.exp(-d2_true[:, -1] / 2), 1),
         "diluted": d2_true[:, 0] < 2,
+        "zero": move == 0,  # reported Pc already at or below GOAL: no burn allowed
     }
 
 
@@ -166,7 +167,8 @@ def train(q, weight, use_dilution):
     cost = weight * q["risk_wait"].copy()
     for i in range(len(HOURS) - 1, -1, -1):
         burn = q["fuel"][:, i] + weight * q["risk_burn"][:, i]
-        diff = burn - cost
+        ok = ~q["zero"][:, i]
+        diff = np.where(ok, burn - cost, 0)
         coarse = np.where(
             np.bincount(b0[:, i], minlength=45) >= MIN_BIN,
             np.bincount(b0[:, i], diff, 45) < 0,
@@ -177,12 +179,12 @@ def train(q, weight, use_dilution):
             np.bincount(b[:, i], diff, 45 * k) < 0,
             np.repeat(coarse, k),
         )
-        cost = np.where(policy[b[:, i], i], burn, cost)
+        cost = np.where(policy[b[:, i], i] & ok, burn, cost)
     return policy
 
 
 def adaptive(q, policy, use_dilution):
-    return outcome(q, policy[bins(q, use_dilution), np.arange(len(HOURS))])
+    return outcome(q, policy[bins(q, use_dilution), np.arange(len(HOURS))] & ~q["zero"])
 
 
 def subset(q, mask):

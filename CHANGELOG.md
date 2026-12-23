@@ -21,6 +21,7 @@ All notable changes to this project are documented here. The format follows
 - Pre-registration draft (`prereg/HYPOTHESES.md`), roadmap with validation gates, decision records.
 
 ### Fixed
+- `scripts/feasibility.py` no longer lets the adaptive policy stop monitoring with a burn of size zero; the table in decision 0005 is corrected.
 - A covariance that is not symmetric, or has a clearly negative eigenvalue, now raises `ValueError`. Before, it gave a wrong Pc without a warning.
 - `max_pc_over_scale` and `dilution_coordinate` clip eigenvalues as Pc does, so they no longer fail on covariances that Pc accepts.
 - The G2 job in CI fails if an oracle package does not load. Before, its tests were skipped and the job passed.
