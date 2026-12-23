@@ -347,17 +347,18 @@ def pc_monte_carlo(
     rng: np.random.Generator,
     chunk: int = 1_000_000,
 ) -> tuple[float, float]:
-    """Monte Carlo estimate of the circular 2D Pc and its standard error."""
+    """Monte Carlo estimate of ``pc_2d_plane`` (circle) and its standard error."""
     _check_inputs(miss, cov2d, hbr)
     if n_samples < 1 or chunk < 1:
         raise ValueError("n_samples and chunk must be at least 1")
     m = np.asarray(miss, dtype=float)
-    chol = np.linalg.cholesky(np.asarray(cov2d, dtype=float))
+    vals, axes = _principal_axes(cov2d, (_CLIP * hbr) ** 2)
+    root = axes * np.sqrt(vals)
     hits = 0
     remaining = n_samples
     while remaining > 0:
         k = min(chunk, remaining)
-        pts = m + rng.standard_normal((k, 2)) @ chol.T
+        pts = m + rng.standard_normal((k, 2)) @ root.T
         hits += int(np.count_nonzero(np.einsum("ij,ij->i", pts, pts) < hbr * hbr))
         remaining -= k
     p = hits / n_samples

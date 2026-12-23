@@ -20,10 +20,12 @@ All notable changes to this project are documented here. The format follows
 - NASA Open Source Agreement and a notice for the NASA-derived test data, which is not MIT and is left out of the source archive.
 - Pre-registration revised before registration (decision 0004): regime definition, sequential estimate errors, event population, burn size, testable H1 and H2, 279 baseline rules, tighter fuel precision.
 - Pre-registration: baseline grid, ρ, δ, precision targets, rare-event sampling and the second generator are now specified.
-- Package skeleton (`src/dilution_audit`), CI (Python 3.11–3.13, Linux and macOS), lint and type checks.
+- Package skeleton (`src/dilution_audit`), CI (Python 3.11–3.13, Linux), lint and type checks.
 - Pre-registration draft (`prereg/HYPOTHESES.md`), roadmap with validation gates, decision records.
 
 ### Fixed
+- Study plan: events are drawn from a wider region with weights, because policies that inflate sigma also burn for events below the 1e-7 floor (decision 0006, change 19). `scripts/plan_numbers.py` prints the shares.
+- `pc_monte_carlo` clips eigenvalues as Pc does. Before, it raised `LinAlgError` on covariances that Pc accepts.
 - `pc_circle_many`, `max_pc_over_scale_many` and `dilution_coordinate_many` raise `ValueError` for a miss vector or covariance without an event dimension. A flat miss vector was read as two events.
 - `pc_monte_carlo` raises `ValueError` for fewer than one sample. Before, zero samples divided by zero and a negative number returned a Pc of 0.
 - `scripts/feasibility.py` no longer lets the adaptive policy stop monitoring with a burn of size zero, and chooses its risk weight by the reported regime. The table in decision 0005 is corrected.

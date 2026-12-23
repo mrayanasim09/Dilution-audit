@@ -1,15 +1,17 @@
-"""Two numbers quoted in prereg/HYPOTHESES.md. No policy is run. NOT a study result.
+"""Numbers quoted in prereg/HYPOTHESES.md. NOT a study result.
 
 Prints (1) the chance of each H1 verdict for a given true Q, if the 95% interval of Q has an average
 half-width of 2% in both generators; (2) the median shrink of the combined covariance in G-A and
-G-B with the two axes drawn separately and jointly.
+G-B with the two axes drawn separately and jointly; (3) the share of burns that come from events
+outside the population, for the most sensitive rules. (3) runs rules, but prints no fuel or risk.
 Units: metres and hours, as in feasibility.py.
 
-Usage: python scripts/plan_numbers.py    (about 5 seconds)
+Usage: python scripts/plan_numbers.py    (about 20 seconds)
 """
 
 from __future__ import annotations
 
+import itertools
 from math import gamma, sqrt
 
 import feasibility as f
@@ -39,6 +41,38 @@ def joint_start(rng, n, correlation=-0.66):
     return f.log_uniform(rng, 5, 48, n)[:, None, None] ** 2 * np.eye(2), secondary
 
 
+def burns_outside(path, seed, scale, n=200_000):
+    """Share of burns from events outside two 72 h regions, for rules that see sigma x scale:
+    Pc >= 1e-7 alone, and that joined with Pc >= 1e-6 at sigma x4 (or x scale, if larger).
+    Events are drawn from a region wider than both, and weighted as in section 8 of the plan."""
+    rng = np.random.default_rng(seed)
+    hbr = rng.uniform(5, 10, n) + rng.uniform(5, 10, n)
+    cov = path(rng, *joint_start(rng, n))
+
+    def region(c, pc):
+        """Squared radius, in sigmas at 72 h, inside which Pc at sigma x c is at least pc."""
+        g = c**2 * cov[:, 0] + (hbr**2 / 4)[:, None, None] * np.eye(2)
+        peak = hbr**2 / (2 * np.sqrt(np.linalg.det(g)))
+        return 2 * c**2 * np.log(np.maximum(peak / pc, 1))
+
+    keep = region(1, f.FLOOR) > 0
+    cov, hbr, n = cov[keep], hbr[keep], keep.sum()
+    reach, floor = max(scale, 4), region(1, f.FLOOR)
+    chosen, wide = (np.maximum(floor, region(reach, pc)) for pc in (1e-6, 1e-8))
+    wide = wide + 20
+    d2, angle = wide * rng.random(n), rng.uniform(0, 2 * np.pi, n)
+    miss = np.empty((n, len(f.HOURS), 2))
+    unit = np.sqrt(d2)[:, None] * np.stack([np.cos(angle), np.sin(angle)], -1)
+    miss[:, 0] = np.einsum("nij,nj->ni", np.linalg.cholesky(cov[:, 0]), unit)
+    for i in range(len(f.HOURS) - 1):
+        miss[:, i + 1] = miss[:, i] + f.step(rng, cov[:, i] - cov[:, i + 1])
+    q = f.observe(miss, cov, hbr, scale)
+    for cutoff, threshold in itertools.product((72, 24), f.THRESHOLDS[[0, 10]]):
+        stop = (q["pc"] >= threshold) & (cutoff >= f.HOURS) & ~q["zero"]
+        burns = stop.any(1) * wide / floor
+        yield cutoff, threshold, *(burns[d2 > r].sum() / burns.sum() for r in (floor, chosen))
+
+
 def main() -> None:
     rng = np.random.default_rng(1)
     print("true Q: supported / refuted / inconclusive")
@@ -52,6 +86,13 @@ def main() -> None:
             print(
                 f"  {label} draw, {name}: {np.median(0.25 * np.log10(det[:, 0] / det[:, -1])):.3f}"
             )
+
+    print("share of burns from events outside: Pc >= 1e-7 alone / the region of section 8")
+    for name, path, seed in (("G-A", f.path_a, 8121), ("G-B", f.path_b, 8131)):
+        for scale in (2, 4, 8):
+            for cutoff, threshold, floor, chosen in burns_outside(path, seed + scale, scale):
+                rule = f"{name} sigma x{scale} {cutoff} h {threshold:.0e}"
+                print(f"  {rule}: {floor:.1%} / {chosen:.2%}")
 
 
 if __name__ == "__main__":

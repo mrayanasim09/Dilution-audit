@@ -13,7 +13,7 @@ Work proceeds in phases. No phase starts until the gates before it pass, and eve
 
 ## Gate checklist
 
-- [x] P0: CI green on Python 3.11 to 3.13 (Linux and macOS)
+- [x] P0: CI green on Python 3.11 to 3.13 (Linux)
 - [x] P0: generator inputs checked against ESA Kelvins data (`validation/kelvins_plausibility.md`)
 - [x] P0: design revision decided (`decisions/0006-design-review.md`)
 - [ ] P0: `prereg/HYPOTHESES.md` finalised, tagged `prereg-v1` and posted on OSF

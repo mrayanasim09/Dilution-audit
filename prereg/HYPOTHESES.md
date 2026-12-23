@@ -20,11 +20,11 @@ The first question is answered by a measurement (§6), which leads the paper. Th
 |---|---|
 | Pc | 2D probability of collision at TCA, computed from the *reported* state and covariance unless "true" is stated |
 | k | Miscalibration scale on *sigma*: reported covariance = k² × true covariance (k < 1 means overconfident, k > 1 means conservative) |
-| Risk(π) | Mean *true* Pc after the policy's decision (§7) |
-| Fuel(π) | Mean Δv per event of the population in §8 |
+| Risk(π) | Mean *true* Pc after the policy's decision (§7), weighted and counted per event as in §8 |
+| Fuel(π) | Mean Δv, weighted and counted per event as in §8 |
 | Cap | Risk at k = 1 of the reference rule R₀: t_c = 24 h, p\* = 1e-4, no inflation, burn goal 3.2e-6. Computed once per generator on separate seeds and then fixed as a number |
 | s | Signed dilution coordinate, `s = log10(σ / σ_at_max_Pc)`, from the *reported* covariance |
-| Regime | Diluted when s > 0 at the first CDM, robust when s ≤ 0. A descriptive breakdown only |
+| Regime | Diluted when s > 0 at the first CDM, robust when s ≤ 0. A descriptive breakdown only. Because s comes from the reported covariance, k can move an event to the other regime, so the breakdown is also given with the regime fixed at its k = 1 value |
 
 R₀ combines a decision 24 h before TCA, which Ferrara et al. (arXiv:2508.05876) describe as NASA's recommended procedure, with NASA's recommended mitigation threshold (CA Handbook Rev 2, Vol. 1, PDF p. 46). In Ferrara et al. the countdown to that decision starts only once Pc exceeds a threshold. R₀ is consistent with this: it does nothing while Pc is below 1e-4.
 
@@ -73,7 +73,7 @@ R₀ combines a decision 24 h before TCA, which Ferrara et al. (arXiv:2508.05876
 
 ## 6. Main measurement: decision error against burn-size error
 
-No hypothesis is attached. Three policies are used: R₀, the best rule and the MDP, the last two tuned at k = 1 to the cap with the freedoms of §4, then **frozen**. The MDP is found by the search of §5, with the whole weight on k = 1.
+No hypothesis is attached. Three policies are used: R₀, the best rule and the MDP, the last two tuned at k = 1 to the cap with the freedoms of §4, then **frozen**. The MDP is trained only on events with k = 1. Its search is that of §5 without the splits: one weight, searched towards the cap at k = 1, for each of the 2 versions and 20 settings (600 trained MDPs per seed pair).
 
 - **R(d, b)** is the risk when the decision uses covariance d and the burn size uses covariance b, each reported (r) or true (t, meaning k = 1). Everything used to decide comes from d: Pc, the burn cost and the dilution bucket in the MDP's state, and the check that a burn is needed (§10). Only the burn that is carried out, and so its fuel, comes from b. The policy's own inflation applies to both. If the decision says burn but the size comes out as zero, it counts as no burn and monitoring continues.
 - **Two orders.** Decision first: R(r,t) − R(t,t), then sizing R(r,r) − R(r,t). Sizing first: R(t,r) − R(t,t), then decision R(r,r) − R(t,r).
@@ -87,7 +87,7 @@ Everything below is descriptive, in G-A only, with unadjusted 95% intervals:
 - the split at k ∈ {1.41, 2} on both axes, at k ∈ {0.5, 2} on the long axis only, and at k ∈ {0.5, 2} on the short axis only;
 - Risk/cap for each policy and k, reported before any fuel comparison. Fuel is in cm/s, with the share of the 1% most expensive events;
 - a breakdown by regime;
-- the headline cells and Q at k = 1 with a fixed hard-body radius of 5.6 m, the Kelvins median.
+- the headline cells and Q at k = 1 with a fixed hard-body radius of 5.6 m, the Kelvins median. The cap is computed again from R₀ at that radius, and the best rule and the MDP are tuned again to it. The event region of §8 also uses that radius.
 
 ## 7. Statistical plan
 
@@ -98,7 +98,10 @@ Everything below is descriptive, in G-A only, with unadjusted 95% intervals:
 
 ## 8. Scenario generators
 
-- **Event population (both generators).** An event is one conjunction whose calibrated Pc at the first CDM (72 h) is at least 1e-7, which is 1/100 of the lowest rule threshold. Covariances are drawn from the distributions below, which describe events *passing* that floor. Given the covariance, the estimated miss at 72 h is uniform over the region where Pc ≥ 1e-7. Later estimates follow m(i+1) = m(i) + N(0, Σ(i) − Σ(i+1)), and the true miss is the last estimate plus N(0, Σ(last)).
+- **Event population (both generators).** Covariances are drawn from the distributions below. They describe conjunctions whose calibrated Pc at the first CDM (72 h) is at least 1e-7, the *floor*. Given the covariance, the estimated miss at 72 h is uniform, and it is drawn from a wider region than the floor (next point). Later estimates follow m(i+1) = m(i) + N(0, Σ(i) − Σ(i+1)), and the true miss is the last estimate plus N(0, Σ(last)).
+  - *Region.* The miss is drawn where Pc ≥ 1e-7, or where Pc computed with sigma × 4 is at least 1e-6. The reason is that a policy that inflates sigma also burns for events below the floor. With sigma × 4, a cutoff of 24 h and p\* = 1e-4, 14 to 17% of all burns come from such events; at 72 h and 1e-5 it is 68%. With this region, less than 0.1% of the burns of the rules tested are missed (`scripts/plan_numbers.py`). For the cells of §6 with k > 1, 4k replaces 4.
+  - *Weights.* Each event has the weight (area of its region) / (area where Pc ≥ 1e-7), so the density of misses is the same inside and outside the floor. A covariance that cannot reach Pc = 1e-7 for any miss is drawn again. Training, means, risk and fuel all use the weights. Means are the weighted sum divided by the number of drawn events, so they are per conjunction that passes the floor, whatever the region.
+  - *Assumption.* The uniform miss was checked against Kelvins only above the floor. It is assumed to hold below it.
 
   | Quantity | Value | Basis |
   |---|---|---|
@@ -160,7 +163,9 @@ G1 NASA CARA 2D Pc test cases · G2 agreement with independent Pc implementation
   - *Which settings can meet the cap at all three k (rules only, risk only; seeds 7001, 7011, 7041 in G-A and 7051 in G-B).* With inflation 1 or 1.41 no single rule could: the lowest worst-case risk was 4 to 75 times the cap. With inflation 2 only the two lowest burn goals could, and with 2.83 and 4 the three lowest. This is why 2.83 and 4 were added. The fuel of these rules was not looked at. So the static side is known to be able to meet the cap, and its fuel there is not known.
   - *Rules tuned at k = 0.5 to a looser cap* were also seen, with their fuel (decision 0006, section 3).
   - *Events below the 1e-7 floor (rules only; G-A, seeds 7021 and 7031).* At 24 h and p\* = 1e-5, 1e-4 and 1e-3 with inflation 1, 1.41 and 2, they would add 0 to 3% to fuel and 0.1 to 9% to risk. The script was not kept.
+  - *Burns from events below the floor (rules only; seeds 8101 to 8139).* Shares of burns were counted for inflation 1 to 8. No fuel or risk was printed. This is why the event region of §8 was widened (`scripts/plan_numbers.py`).
   - *Comparison at equal risk (rules only, k = 1; G-A, seeds 7100 to 7202).* Two sets of rules were compared, with one side tuned to the cap and then to 1.06 times the cap. As tuned, the fuel ratio moved from 0.819 to 0.792. At equal risk it was 0.822 and 0.821.
+  - All other runs above used only events above the floor.
   - *Numbers without any policy:* the chances in §5 and the shrink of both generators (`scripts/plan_numbers.py`).
 - Kelvins input checks: [`validation/kelvins_plausibility.md`](../validation/kelvins_plausibility.md).
 

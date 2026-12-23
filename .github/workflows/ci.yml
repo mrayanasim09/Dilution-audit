@@ -22,16 +22,12 @@ jobs:
 
   test:
     # Installs [test], not [dev]: on 3.12+ the type stubs in [dev] make pip pick a numpy pre-release.
-    runs-on: ${{ matrix.os }}
+    # No macOS job: GitHub cancels it when no machine is free within 15 minutes.
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]
         python-version: ["3.11", "3.12", "3.13"]
-        include:
-          # One macOS job only: GitHub cancels jobs that wait 15 minutes for a macOS machine.
-          - os: macos-latest
-            python-version: "3.13"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

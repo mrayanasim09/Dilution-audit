@@ -10,9 +10,10 @@ Operators decide whether to wait or to maneuver from the probability of collisio
 
 - Kuhl et al., arXiv:2501.02667
 - Ferrara et al., arXiv:2508.05876
-- Kim et al., arXiv:2609.13428
 
-Those policies, however, trust the covariance they are given. It is used twice: to decide whether to burn, and to size the burn. When the uncertainty is large, Pc is *diluted*: it shrinks because the data are poor, not because the encounter is safe. Hejduk, Snow and Newman (2019) analyse this case.
+Kim et al. (arXiv:2609.13428) plan with a fixed burn size and vary the tracking quality, but report no case with a wrong covariance.
+
+All of these policies trust the covariance they are given. It can be used twice: to decide whether to burn, and to size the burn. When the uncertainty is large, Pc is *diluted*: it shrinks because the data are poor, not because the encounter is safe. Hejduk, Snow and Newman (2019) analyse this case.
 
 This project asks:
 

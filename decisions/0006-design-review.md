@@ -118,3 +118,12 @@ A second review on the same day led to these changes:
 18. **The convergence check** runs in both generators and stops after three rounds.
 
 The numbers in 16 are printed by `scripts/plan_numbers.py`.
+
+An audit on the same day led to these changes:
+
+19. **Events are drawn from a wider region, with weights.** Only events with a Pc of at least 1e-7 at 72 h were simulated. Policies that inflate sigma also burn for events below that floor, and change 7 had widened the inflation. With sigma × 4, 14 to 68% of the burns of the rules tested were missing, so cautious policies would have looked cheaper than they are. Less than 0.1% are missing now.
+20. **The k = 1 MDP of the main measurement** is trained on events with k = 1 only, with its own search written out.
+21. **The 5.6 m run** computes the cap and tunes every policy again.
+22. **The regime breakdown** is also given with the regime fixed at k = 1.
+
+The numbers in 19 are printed by `scripts/plan_numbers.py`.

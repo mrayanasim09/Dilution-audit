@@ -32,13 +32,15 @@ from dilution_audit.pc import (
         ((150.0, 0.0), ((2500.0, -800.0), (-800.0, 900.0)), 20.0, 400_000),  # Pc ~ 0.01
         # Median ESA Kelvins shape: sigma 5.3 km by 0.11 km. Pc ~ 1e-4.
         ((3000.0, 90.0), ((28.1e6, 0.0), (0.0, 12100.0)), 15.0, 8_000_000),
+        # Not positive definite by rounding, so clipped. Pc ~ 0.5
+        ((1.0, 1.0), ((100.0 - 1e-9, 100.0), (100.0, 100.0 - 1e-9)), 10.0, 400_000),
     ],
 )
 def test_monte_carlo_agrees_with_analytic_within_3se(
     miss: tuple[float, float], cov: tuple[tuple[float, float], ...], hbr: float, n: int
 ) -> None:
     m, c = np.array(miss), np.array(cov)
-    exact = pc_circle(m, c, hbr)
+    exact = pc_2d_plane(m, c, hbr)
     est, se = pc_monte_carlo(m, c, hbr, n_samples=n, rng=np.random.default_rng(12345))
     assert se == pytest.approx(np.sqrt(exact * (1 - exact) / n), rel=0.1)
     assert abs(est - exact) <= 3 * se, (est, exact, se)

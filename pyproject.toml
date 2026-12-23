@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "dilution-audit"
-description = "Policy-agnostic audit harness for satellite collision-avoidance decision policies under covariance miscalibration, stratified by probability-dilution regime."
+description = "Stress-test satellite collision-avoidance decision policies against a wrong tracking covariance."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
