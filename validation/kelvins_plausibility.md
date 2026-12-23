@@ -20,7 +20,7 @@ Sample: 930 events with a CDM at 64 to 80 h and reported Pc ≥ 1e-7, from 19 mi
 | Combined shrink over 64 h, decades of sigma | 0.16 in G-A | 0 / 0.61 / 1.21 | fail | G-A power 4.5, G-B measurement variance 0.02 |
 | Uniform-miss share (0.5 if uniform) | 0.35 to 0.65 | median 0.46 | pass | unchanged |
 
-The bootstrap 95% interval of the median shrink is 0.58 to 0.64 (events resampled). Missions with at least 30 events range from 0.43 to 0.79.
+The bootstrap 95% interval of the median shrink is 0.58 to 0.64 (events resampled). Missions with at least 30 events range from 0.43 to 0.79. The power 4.5 was matched to 0.61 with the two axes drawn separately. With the joint draw described below, the median shrink is 0.64 in G-A and 0.61 in G-B (`scripts/plan_numbers.py`), which still passes the ±0.1 test.
 
 ## Choices the rule did not cover
 
