@@ -12,6 +12,7 @@ All notable changes to this project are documented here. The format follows
 - `pc_circle_many`, `max_pc_over_scale_many` and `dilution_coordinate_many` for many events at once.
 - New study design (decision 0006): one hypothesis on how close a tuned rule comes to the MDP, and a split of the added risk into decision error and burn-size error. The pre-registration draft is rewritten to match, and compares fuel at equal risk.
 - `scripts/check_kelvins.py` compares the short axis of the generator with Kelvins. The long axis and the axis ratio are now drawn together.
+- `scripts/plan_numbers.py`: the chance of each H1 verdict and the shrink of both generators, as quoted in the plan.
 - Design review (decision 0006), and `scripts/design_review.py`, which reproduces its tables.
 - `scripts/feasibility.py`: reproduces the feasibility run of decision 0005.
 - `scripts/check_kelvins.py` and `validation/kelvins_plausibility.md`: generator inputs checked against, and then set from, ESA Kelvins data.

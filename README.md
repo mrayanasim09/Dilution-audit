@@ -16,7 +16,7 @@ Those policies, however, trust the covariance they are given. It is used twice: 
 
 This project asks:
 
-> When the reported covariance is wrong, what fails first: the decision to burn, or the size of the burn? And how much of the protection of an adaptive policy does a simple tuned rule give?
+> When the reported covariance is wrong, which error adds more risk: the wrong decision to burn, or the wrong size of the burn? And how much of the protection of an adaptive policy does a simple tuned rule give?
 
 ## What the package will do
 

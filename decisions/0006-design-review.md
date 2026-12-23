@@ -106,3 +106,15 @@ A review of the rewritten plan on the same day found faults in it. These changes
 11. **Decision inputs in R(d, b), the burn ban and the list of runs already seen** are written out in full. A NASA slide on scale factors was removed as a source, because it does not say whether they act on sigma or on variance.
 
 The tests behind 6 and 7 are printed by `scripts/design_review.py`.
+
+A second review on the same day led to these changes:
+
+12. **New reason for the 5% margin.** The 6% saving in Kuhl et al. came with a success rate of 0.982, so it was not at equal safety. The margin stays at 5%, because that is about what deciding 16 hours later costs a rule in the same table (5.1%, at 0.999 against 1.0).
+13. **"Adds more risk" instead of "fails first".** The study measures sizes, not timing. The plan now says that a single burn favours burn size as the answer, states the closed form as a prediction, and repeats the headline cells of the two rules with a second burn.
+14. **The headline cells run in both generators,** so there are twelve instead of six.
+15. **The MDP may use the dilution bucket for H1.** The search trains both versions, 6,000 MDPs per seed pair instead of 3,000. Any verdict is limited to this class of MDP.
+16. **The chances of each verdict are in the plan.** The earlier text said that a true Q up to 1.03 can be supported. That happens in only 22% of cases.
+17. **The pilot covers all three k of H1** and prints only interval widths. N, the cap and the MDP grid are added after registration as a dated update.
+18. **The convergence check** runs in both generators and stops after three rounds.
+
+The numbers in 16 are printed by `scripts/plan_numbers.py`.
