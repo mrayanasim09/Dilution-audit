@@ -12,8 +12,9 @@ import csv
 import sys
 
 import numpy as np
+from scipy.stats import spearmanr
 
-from dilution_audit.pc import pc_circle
+from dilution_audit.pc import pc_circle_many
 
 MU = 3.986004418e14  # m^3/s^2
 AXES = "rtn"
@@ -111,7 +112,7 @@ def main(path: str) -> None:
     print(f"{len(np.unique(d['mission_id'][first]))} missions")
     hbr = (d["t_span"] + d["c_span"])[first] / 2
     cov = (g["primary"] + g["secondary"])[first]
-    pc = [pc_circle(m, c, h) for m, c, h in zip(g["miss"][first], cov, hbr, strict=True)]
+    pc = pc_circle_many(g["miss"][first], cov, hbr)
     gap = np.log10(np.maximum(pc, 1e-300)) - d["risk"][first]
     print(f"our Pc / reported Pc: median {10 ** np.median(gap):.2f}, ", end="")
     print(f"within a factor of 2 for {np.mean(np.abs(gap) < np.log10(2)):.1%}")
@@ -135,6 +136,22 @@ def main(path: str) -> None:
     for which in ("combined", "secondary", "primary"):
         q = np.percentile(shrink(which), [5, 25, 50, 75, 95])
         print(f"{which} shrink over 64 h, decades of sigma, 5/25/50/75/95%:", np.round(q, 3))
+
+    drop = shrink("combined")
+    rng = np.random.default_rng(0)
+    medians = [np.median(rng.choice(drop, len(drop))) for _ in range(2000)]
+    print("bootstrap 95% interval of the median combined shrink:", end=" ")
+    print(np.round(np.percentile(medians, [2.5, 97.5]), 2))
+    mission = d["mission_id"][first[has_last]]
+    large = [m for m in np.unique(mission) if (mission == m).sum() >= 30]
+    print("median shrink by mission (30 events or more):", end=" ")
+    print(sorted(round(float(np.median(drop[mission == m])), 2) for m in large))
+
+    long, ratio, _ = values.values()
+    bands = [np.mean(long < 1e3), np.mean((long >= 1e3) & (long < 1e4)), np.mean(long >= 1e4)]
+    print("long axis < 1 km, 1-10 km, > 10 km:", " ".join(f"{b:.0%}" for b in bands))
+    print(f"rank correlation of long axis and ratio: {spearmanr(long, ratio)[0]:.2f}")
+    print(f"hard-body radius: median {np.median(hbr):.2f} m")
 
     d2 = np.einsum(
         "ni,ni->n", g["miss"][first], np.linalg.solve(cov, g["miss"][first][..., None])[..., 0]

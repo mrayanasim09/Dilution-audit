@@ -29,7 +29,7 @@ It failed on the three covariance inputs and the shrink, and set them ([report](
 
 ## Feasibility on the final values
 
-The numbers in the table at the top come from the first proposed population. This run used the final values, after they were committed. It has 3 seed pairs of 250,000 events for each generator, uses the simplified Pc formula, and matches risk as in section 5.1. The first attempt did not match risk exactly in the diluted regime and was replaced; no design value changed. ± is one standard error over seed pairs.
+The numbers in the table at the top come from the first proposed population, and their scripts were not kept. This run used the final values, after they were committed. It has 3 seed pairs of 250,000 events for each generator, uses the simplified Pc formula, and matches risk as in section 5.1. `scripts/feasibility.py` reproduces it. The first attempt did not match risk exactly in the diluted regime and was replaced; no design value changed. ± is one standard error over seed pairs.
 
 | | G-A | G-B |
 |---|---|---|

@@ -6,7 +6,7 @@ Data: ESA Collision Avoidance Challenge dataset, training file ([Zenodo 4463683]
 
 ## Is the projection right?
 
-Yes. With each chaser covariance rotated from its own RTN frame, the recomputed 3D Mahalanobis distance is within 5% of the dataset's column for 100% of 162,623 CDMs (the rule needs 90%). Reading both covariances in the target's frame gives 14%. Our 2D Pc has a median ratio of 1.00 to the reported risk, and is within a factor of 2 for 96% of the sample.
+Yes. With each chaser covariance rotated from its own RTN frame, the recomputed 3D Mahalanobis distance is within 5% of the dataset's column for 100% of 162,623 CDMs (the rule needs 90%). Reading both covariances in the target's frame does not reproduce it. Our 2D Pc has a median ratio of 1.00 to the reported risk, and is within a factor of 2 for 96% of the sample.
 
 ## Result
 
