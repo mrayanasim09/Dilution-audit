@@ -76,6 +76,7 @@ def geometry(d: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
     return {
         "maha3": np.sqrt(np.maximum((rel * solved).sum(1), 0)),
         "miss": np.einsum("nij,nj->ni", plane, rel),
+        "along_track": plane[:, :, 1],
         "primary": plane @ cov_t @ plane.transpose(0, 2, 1),
         "secondary": plane @ cov_c @ plane.transpose(0, 2, 1),
     }
@@ -152,6 +153,12 @@ def main(path: str) -> None:
     print("long axis < 1 km, 1-10 km, > 10 km:", " ".join(f"{b:.0%}" for b in bands))
     print(f"rank correlation of long axis and ratio: {spearmanr(long, ratio)[0]:.2f}")
     print(f"hard-body radius: median {np.median(hbr):.2f} m")
+
+    long_axis = np.linalg.eigh(g["secondary"][first])[1][:, :, 1]
+    cosine = np.abs((long_axis * unit(g["along_track"][first])).sum(1))
+    angle = np.degrees(np.arccos(np.minimum(cosine, 1)))
+    print("angle between the target's along-track and the secondary's long axis, degrees,", end=" ")
+    print("50/90/95/99%:", np.round(np.percentile(angle, [50, 90, 95, 99]), 2))
 
     d2 = np.einsum(
         "ni,ni->n", g["miss"][first], np.linalg.solve(cov, g["miss"][first][..., None])[..., 0]

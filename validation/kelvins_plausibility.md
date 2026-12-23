@@ -29,6 +29,10 @@ Both were made before any policy was run on the new values.
 - **G-B observations.** With the proposed G-B, observations in a random direction of the plane cannot reach the Kelvins shrink: real covariances are about 50 times longer than wide, so such an observation never improves the short axis. Observations are now expressed in units of the starting covariance.
 - **Size bands** of the secondary analysis moved to < 1 km, 1 to 10 km and > 10 km (14%, 53% and 33% of the Kelvins sample), because almost no events are below the old 300 m limit.
 
+## Direction of the long axis
+
+Added on 2026-12-24, after the check. The angle between the target's along-track direction and the secondary's long axis, both in the encounter plane, is 0.33° (median), 2.6° (90%), 4.9° (95%) and 25° (99%). The generator's random orientation does not match this ([decision 0006](../decisions/0006-design-review.md)).
+
 ## Limits
 
 - The generator draws the long axis and the axis ratio independently. In Kelvins they are correlated (rank correlation −0.64), so the generator's short axes are more spread out than the real ones.

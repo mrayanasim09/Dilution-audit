@@ -272,3 +272,13 @@ def test_max_pc_is_a_maximum() -> None:
     assert pc_circle_many(miss, cov * scale, hbr) == pytest.approx(pc_max, rel=1e-9)
     for factor in (0.01, 0.9, 1.1, 100.0):
         assert np.all(pc_circle_many(miss, cov * scale * factor, hbr) < pc_max)
+
+
+@pytest.mark.parametrize("k", [0.5, 0.71, 1.0, 1.41, 2.0])
+def test_risk_left_after_a_burn_sized_from_a_wrong_covariance(k: float) -> None:
+    """Small target: a burn to reported Pc = goal leaves peak * (goal k^2 / peak)^(k^2)."""
+    goal, hbr, long, short = 3.2e-6, 15.0, 2000.0, 60.0
+    peak = hbr**2 / (2 * long * short)
+    miss = k * long * np.sqrt(2 * np.log(peak / k**2 / goal))
+    left = pc_circle([miss, 0.0], np.diag([long**2, short**2]), hbr)
+    assert left == pytest.approx(peak * (goal * k**2 / peak) ** (k**2), rel=0.02)
