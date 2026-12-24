@@ -126,4 +126,16 @@ An audit on the same day led to these changes:
 21. **The 5.6 m run** computes the cap and tunes every policy again.
 22. **The regime breakdown** is also given with the regime fixed at k = 1.
 
-The numbers in 19 are printed by `scripts/plan_numbers.py`.
+The design of the simulator (2026-12-24) led to these changes. They replace the region of 19:
+
+23. **One ellipse as the region, and half of the events drawn in the floor.** The area for sigma × 8 does not always hold the area for sigma × 4, so every inflation is covered. The new draw makes the noise in risk about 2 times smaller.
+24. **The cells with k > 1 have their own event set.** The plan said that all k share the same events and also that k > 1 needs a wider region, which cannot both hold.
+25. **The uniform miss below the floor is not confirmed by Kelvins.** Only 0.77 of the predicted passes are there. H1 gets a stress run with half the weight below the floor.
+26. **The check of the simulator is stricter.** With the true error made twice too large on purpose, the total collision count still agreed. The check now looks at the errors directly.
+27. **Two limitations are stated:** the height part of an along-track burn, and a k that changes during an event.
+28. **An early look is disclosed:** the split of the added risk for one fixed rule at k = 0.5 and 0.71 (sections 6 and 12 of the plan, `scripts/early_split.py`).
+29. **Rules that could be read in two ways are now exact:** breakdowns divide by all drawn events, the move to equal risk takes the nearest solution, and a bin of the MDP needs 200 effective events.
+30. **The pilot's N is doubled.** Without that, the chance of missing the target precision would be 50%. With it the usual half-width is about 1.4%, so the table of 16 now gives the chances at 2% and at 1.4%.
+31. **The MDP has no memory, and the plan says what that costs:** the moves between CDMs often reveal k. Each training event gets one k.
+
+The numbers in 19 and 23 to 25 are printed by `scripts/plan_numbers.py` and `scripts/check_kelvins.py`, except the noise in 23.

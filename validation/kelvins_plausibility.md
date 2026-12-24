@@ -35,7 +35,7 @@ Added on 2026-12-24, after the check. The angle between the target's along-track
 
 ## Axis length and ratio together
 
-Added on 2026-12-24, after the check. In Kelvins the long axis and the axis ratio have a rank correlation of −0.64: long covariances are thinner. The generator now draws them from a normal copula with correlation −0.66, which gives that rank correlation. No policy had been run with this draw when it was added. Since then only the burn counts listed in section 12 of the plan have used it.
+Added on 2026-12-24, after the check. In Kelvins the long axis and the axis ratio have a rank correlation of −0.64: long covariances are thinner. The generator now draws them from a normal copula with correlation −0.66, which gives that rank correlation. No policy had been run with this draw when it was added. Since then only the checks listed in section 12 of the plan have used it.
 
 | Short axis at 72 h (m) | 5% | 50% | 95% |
 |---|---|---|---|
@@ -48,3 +48,14 @@ Added on 2026-12-24, after the check. In Kelvins the long axis and the axis rati
 - The primary's own shrink (median 0.49 decades) is not matched. The secondary dominates the combined covariance.
 - The hard-body radius was not part of the check. The generator uses 10 to 20 m (Kuhl et al.); the Kelvins sample has a median of 5.6 m, which is a sensitivity case in the pre-registration.
 - Reported covariances may themselves be miscalibrated, so this shows plausibility, not truth.
+
+## Passes below the floor
+
+Added on 2026-12-24, before registration. The uniform-miss check above covers only events with Pc ≥ 1e-7. For events below that floor but inside the region that the simulator draws from (section 8 of the plan), one CDM per event was taken, the one nearest 72 h, with any Pc (8,395 events).
+
+| Region | Passes seen | Predicted by a uniform miss | Ratio (95% bootstrap interval) |
+|---|---|---|---|
+| sigma × 1 to 4 | 1,270 | 1,646 | 0.77 (0.68 to 0.87) |
+| sigma × 1 to 8 | 1,996 | 3,706 | 0.54 (0.47 to 0.62) |
+
+So passes below the floor are rarer than predicted. The cause is not known. A limit on the listed distance does not explain it: the shortage is also there within 2 km for the wider region. No generator input was changed. The plan reports this and adds a stress run for H1.
