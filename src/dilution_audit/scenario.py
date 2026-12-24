@@ -21,6 +21,8 @@ _CORRELATION = -0.66  # normal copula of long axis and ratio
 _GAP = 16.0  # G-B: mean hours between observations
 _MEASUREMENT = 0.02  # G-B: variance of one observation, in units of the starting covariance
 _NOISE = 0.5  # G-B: process noise at 72 h, in the same units
+_FLOOR = 1e-7  # an event is a conjunction whose Pc at 72 h can be at least this
+_OUTER = 1e-6  # Pc, with inflated sigma, up to which the wider region reaches
 
 
 def _root(cov: FloatArray) -> FloatArray:
@@ -89,3 +91,43 @@ def _path_b(rng: np.random.Generator, primary: FloatArray, secondary: FloatArray
     root = _root(primary + secondary)
     combined: FloatArray = np.einsum("nij,nkjl,nlm->nkim", root, np.stack(out, 1), root)
     return combined
+
+
+def _half_axes(variance: FloatArray, hbr: FloatArray, c: float, limit: float) -> FloatArray:
+    """Half-axes (n, 2) of the area of misses where Pc, with sigma times ``c``, is at least
+    ``limit``; 0 where no miss reaches it.
+
+    Small-target formula. It only decides which events are simulated; scores use the exact Pc.
+    """
+    padded = c**2 * variance + (hbr**2 / 4.0)[:, None]
+    peak = hbr**2 / (2.0 * np.sqrt(padded.prod(1)))
+    axes: FloatArray = np.sqrt(padded * 2.0 * np.log(np.maximum(peak / limit, 1.0))[:, None])
+    return axes
+
+
+def _region(variance: FloatArray, hbr: FloatArray, reach: float) -> FloatArray:
+    """Half-axes of the ellipse that holds the floor and the area with Pc >= 1e-6 at every sigma
+    scale 1, 1.41, 2, ... up to ``reach``. A larger sigma can also lower the largest Pc, so
+    ``reach`` alone would not be enough."""
+    scales = [*(2.0 ** (np.arange(0.0, 2.0 * np.log2(reach)) / 2.0)), reach]
+    areas = [_half_axes(variance, hbr, c, _OUTER) for c in scales]
+    region: FloatArray = np.max([_half_axes(variance, hbr, 1.0, _FLOOR), *areas], axis=0)
+    return region
+
+
+def _first_miss(
+    rng: np.random.Generator, variance: FloatArray, hbr: FloatArray, reach: float
+) -> tuple[FloatArray, FloatArray]:
+    """Miss at 72 h and weight: even events uniform in the floor, odd ones uniform in the region.
+
+    The weights give the same means as one uniform draw over the region, counted per event that
+    passes the floor. Half of the events are drawn in the floor because nearly all risk is there.
+    """
+    floor, region = _half_axes(variance, hbr, 1.0, _FLOOR), _region(variance, hbr, reach)
+    even = np.arange(len(hbr)) % 2 == 0
+    angle, radius = rng.uniform(0.0, 2.0 * np.pi, len(hbr)), np.sqrt(rng.random(len(hbr)))
+    unit = radius[:, None] * np.stack([np.cos(angle), np.sin(angle)], -1)
+    miss = np.where(even[:, None], floor, region) * unit
+    inside = even | (((miss / floor) ** 2).sum(1) <= 1.0)
+    w = region.prod(1) / floor.prod(1)
+    return miss, np.where(inside, 1.0 / (0.5 + 0.5 / w), 2.0 * w)
