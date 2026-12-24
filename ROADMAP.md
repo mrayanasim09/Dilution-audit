@@ -4,7 +4,7 @@ Work proceeds in phases. No phase starts until the gates before it pass, and eve
 
 | Phase | Scope | Gate | Status |
 |---|---|---|---|
-| 0 | Repo, CI, pre-registration | CI green; input check against ESA Kelvins data; pre-registration timestamped on OSF | 🟡 Registered on OSF ([dj3g4](https://osf.io/dj3g4)); update with missing answers pending |
+| 0 | Repo, CI, pre-registration | CI green; input check against ESA Kelvins data; pre-registration timestamped on OSF | ✅ Registered on OSF ([dj3g4](https://osf.io/dj3g4)). The binding version is the tag; see the [deviations log](prereg/HYPOTHESES.md#deviations-log) |
 | 1 | 2D Pc, maximum Pc, dilution coordinate, Monte Carlo Pc | **G1** NASA CARA test cases · **G2** agreement with independent implementations · **G3** MC vs analytic within 3 SE | ✅ |
 | 2 | Mechanistic scenario generator (observed vs true), miscalibration transforms | Estimate errors have the covariance they claim at every CDM; counted collisions agree with the exact Pc within 3 SE where Pc ≥ 1e-2 | ⬜ |
 | 3 | Baseline family, backward-induction MDP, dilution ablation | **G4** hand-traced toy MDP + closed-form anchor · **G5** Kuhl et al. baseline replication | ⬜ |
@@ -16,7 +16,7 @@ Work proceeds in phases. No phase starts until the gates before it pass, and eve
 - [x] P0: CI green on Python 3.11 to 3.13 (Linux)
 - [x] P0: generator inputs checked against ESA Kelvins data (`validation/kelvins_plausibility.md`)
 - [x] P0: design revision decided (`decisions/0006-design-review.md`)
-- [ ] P0: `prereg/HYPOTHESES.md` finalised, tagged `prereg-v1` and posted on OSF
+- [x] P0: `prereg/HYPOTHESES.md` finalised, tagged `prereg-v1` and posted on OSF (an earlier version is attached there, see the deviations log)
 - [x] G1: NASA CARA_Analysis_Tools 2D Pc test cases reproduced
 - [x] G2: Pc and maximum Pc agree with keepout-ca and pyrmathconjunction (test-only oracles)
 - [x] G3: Monte Carlo Pc agrees with analytic Pc within 3 standard errors
