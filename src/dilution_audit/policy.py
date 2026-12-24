@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import NamedTuple, Protocol
 
 import numpy as np
 from numpy.typing import NDArray
 
-from dilution_audit.pc import FloatArray, pc_circle_many
+from dilution_audit.pc import FloatArray, dilution_coordinate_many, pc_circle_many
 from dilution_audit.scenario import Events, Observed
 
 BoolArray = NDArray[np.bool_]
@@ -30,13 +31,23 @@ def burn_size(miss: FloatArray, cov: FloatArray, hbr: FloatArray, goal: float) -
     return out
 
 
-def _pc(miss: FloatArray, cov: FloatArray, hbr: FloatArray) -> FloatArray:
-    """``pc_circle_many`` in chunks, to keep the memory small."""
-    out = np.empty(len(hbr))
-    for i in range(0, len(hbr), 20_000):
-        j = slice(i, i + 20_000)
-        out[j] = pc_circle_many(miss[j], cov[j], hbr[j])
-    return out
+def _in_chunks(
+    function: Callable[[FloatArray, FloatArray, FloatArray], FloatArray],
+) -> Callable[[FloatArray, FloatArray, FloatArray], FloatArray]:
+    """The functions for many events need 5 kB per event, so give them 20,000 at a time."""
+
+    def chunked(miss: FloatArray, cov: FloatArray, hbr: FloatArray) -> FloatArray:
+        out = np.empty(len(hbr))
+        for i in range(0, len(hbr), 20_000):
+            j = slice(i, i + 20_000)
+            out[j] = function(miss[j], cov[j], hbr[j])
+        return out
+
+    return chunked
+
+
+_pc = _in_chunks(pc_circle_many)
+_dilution = _in_chunks(dilution_coordinate_many)
 
 
 def _way_out(
