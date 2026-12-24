@@ -85,6 +85,15 @@ def step(rng, cov):
     return np.einsum("nij,nj->ni", root, rng.standard_normal((len(cov), 2)))
 
 
+def follow(rng, first_miss, cov):
+    """Estimated miss at every CDM, from the one at 72 h, with sequential errors."""
+    miss = np.empty((*cov.shape[:2], 2))
+    miss[:, 0] = first_miss
+    for k in range(len(HOURS) - 1):
+        miss[:, k + 1] = miss[:, k] + step(rng, cov[:, k] - cov[:, k + 1])
+    return miss
+
+
 def events(path, n, seed):
     rng = np.random.default_rng(seed)
     m = 4 * n
@@ -98,12 +107,8 @@ def events(path, n, seed):
     cov, first, hbr, r2 = cov[i], first[i], hbr[i], r2[i]
     angle = rng.uniform(0, 2 * np.pi, n)
     radius = np.sqrt(r2 * rng.random(n))
-    miss = np.empty((n, len(HOURS), 2))
     unit = np.stack([radius * np.cos(angle), radius * np.sin(angle)], -1)
-    miss[:, 0] = np.einsum("nij,nj->ni", np.linalg.cholesky(first), unit)
-    for k in range(len(HOURS) - 1):
-        miss[:, k + 1] = miss[:, k] + step(rng, cov[:, k] - cov[:, k + 1])
-    return miss, cov, hbr
+    return follow(rng, np.einsum("nij,nj->ni", np.linalg.cholesky(first), unit), cov), cov, hbr
 
 
 def observe(miss, cov, hbr, k, goal=GOAL):
@@ -150,8 +155,12 @@ def outcome(q, stop):
     )
 
 
+def may_burn(q, cutoff, threshold):
+    return (q["pc"] >= threshold) & (cutoff >= HOURS) & ~q["zero"]
+
+
 def rule(q, cutoff, threshold):
-    return outcome(q, (q["pc"] >= threshold) & (cutoff >= HOURS) & ~q["zero"])
+    return outcome(q, may_burn(q, cutoff, threshold))
 
 
 def bins(q, use_dilution):
