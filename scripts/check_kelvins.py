@@ -13,6 +13,7 @@ import csv
 import sys
 
 import numpy as np
+from feasibility import FLOOR, half_axes, region
 from scipy.stats import norm, spearmanr
 
 from dilution_audit.pc import pc_circle_many
@@ -104,6 +105,35 @@ def pick(d: dict[str, np.ndarray]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return np.array(first), np.array(last), np.array(has_last)
 
 
+def ring(d: dict[str, np.ndarray], g: dict[str, np.ndarray]) -> None:
+    """Passes between the floor and the region of section 8, against a uniform miss. One CDM per
+    event, the one nearest 72 h (64-80 h), with any Pc."""
+    hours = d["time_to_tca"] * 24
+    rows = np.flatnonzero((hours >= 64) & (hours <= 80))
+    rows = rows[np.lexsort((np.abs(hours[rows] - 72), d["event_id"][rows]))]
+    rows = rows[np.unique(d["event_id"][rows], return_index=True)[1]]
+    vals, axes = np.linalg.eigh((g["primary"] + g["secondary"])[rows])
+    rows, vals, axes = (x[vals[:, 0] > 0] for x in (rows, vals, axes))
+    hbr = (d["t_span"] + d["c_span"])[rows] / 2
+    miss = np.einsum("nji,nj->ni", axes, g["miss"][rows])
+    floor = half_axes(vals, hbr, 1, FLOOR)
+    size = np.maximum(floor, 1e-9)  # events that cannot reach the floor count as outside it
+    inside = ((miss / size) ** 2).sum(1) <= 1
+    for reach in (4, 8):
+        wide = region(vals, hbr, reach)
+        seen = (((miss / np.maximum(wide, 1e-9)) ** 2).sum(1) <= 1) & ~inside & (floor[:, 0] > 0)
+        expected = np.where(inside, wide.prod(1) / size.prod(1) - 1, 0)
+        pick = np.random.default_rng(0).integers(0, len(rows), (2000, len(rows)))
+        spread = seen[pick].sum(1) / expected[pick].sum(1)
+        print(
+            f"ring at reach {reach}: {seen.sum()} passes, {expected.sum():.0f} if uniform, ", end=""
+        )
+        print(
+            f"ratio {seen.sum() / expected.sum():.2f}",
+            np.round(np.percentile(spread, [2.5, 97.5]), 2),
+        )
+
+
 def main(path: str) -> None:
     d = load(path)
     g = geometry(d)
@@ -175,6 +205,7 @@ def main(path: str) -> None:
     )
     share = d2 / (d2 + 2 * np.log(10) * (d["risk"][first] + 7))
     print(f"miss share: median {np.median(share):.3f} (0.5 if uniform; pass 0.35-0.65)")
+    ring(d, g)
 
 
 if __name__ == "__main__":

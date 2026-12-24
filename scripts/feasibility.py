@@ -79,6 +79,24 @@ def path_b(rng, primary, secondary):
     return np.einsum("nij,nkjl,nml->nkim", root, np.stack(out, 1), root)
 
 
+def half_axes(variance, hbr, c, limit):
+    """Half-axes of the area where Pc at sigma x c is at least limit (0 if nowhere). ``variance``
+    holds the variances along the principal axes."""
+    padded = c**2 * variance + (hbr**2 / 4)[:, None]
+    peak = hbr**2 / (2 * np.sqrt(padded.prod(1)))
+    return np.sqrt(padded * 2 * np.log(np.maximum(peak / limit, 1))[:, None])
+
+
+def region(variance, hbr, reach, limit=1e-6):
+    """Half-axes of the ellipse of section 8 that events are drawn from. It holds the floor and
+    the area with Pc >= limit at every sigma x 1, 1.41, 2, ... up to reach."""
+    scales = [c for c in 2 ** (np.arange(12) / 2) if c < reach * 0.999] + [reach]
+    return np.max(
+        [half_axes(variance, hbr, 1, FLOOR), *(half_axes(variance, hbr, c, limit) for c in scales)],
+        axis=0,
+    )
+
+
 def step(rng, cov):
     vals, vecs = np.linalg.eigh(cov)
     root = vecs * np.sqrt(np.maximum(vals, 0))[..., None, :]

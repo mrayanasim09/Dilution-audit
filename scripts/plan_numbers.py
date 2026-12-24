@@ -2,8 +2,9 @@
 
 Prints (1) the chance of each H1 verdict for a given true Q, if the 95% interval of Q has an average
 half-width of 2% in both generators; (2) the median shrink of the combined covariance in G-A and
-G-B with the two axes drawn separately and jointly; (3) the share of burns that come from events
-outside the population. (3) runs rules, but prints no fuel or risk.
+G-B with the two axes drawn separately and jointly; (3) how often an along-track burn moves
+the miss mostly in height; (4) how well the moves between CDMs reveal k; (5) the share of burns
+that come from events outside the population. (5) runs rules, but prints no fuel or risk.
 Units: metres and hours, as in feasibility.py.
 
 Usage: python scripts/plan_numbers.py    (about 20 seconds)
@@ -22,12 +23,12 @@ from scipy.stats import norm, t
 PAIRS, HALF_WIDTH, MARGIN = 10, 0.02, np.log(1.05)
 
 
-def verdicts(q, rng, repeats=200_000):
+def verdicts(q, rng, half_width=HALF_WIDTH, repeats=200_000):
     """Shares of supported and refuted: support needs both generators, refutation needs one."""
     factor = t.ppf(0.975, PAIRS - 1) / sqrt(PAIRS)
     # The mean of a sample SD is c4 times the true SD.
     c4 = sqrt(2 / (PAIRS - 1)) * gamma(PAIRS / 2) / gamma((PAIRS - 1) / 2)
-    noise = rng.standard_normal((repeats, 2, PAIRS)) * HALF_WIDTH / factor / c4
+    noise = rng.standard_normal((repeats, 2, PAIRS)) * half_width / factor / c4
     mean, half = np.log(q) + noise.mean(2), factor * noise.std(2, ddof=1)
     return (mean + half <= MARGIN).all(1).mean(), (mean - half > MARGIN).any(1).mean()
 
@@ -52,29 +53,18 @@ def burns_outside(job, n=200_000):
     hbr = np.full(n, radius) if radius else rng.uniform(5, 10, n) + rng.uniform(5, 10, n)
     cov = path(rng, *joint_start(rng, n))
 
-    def at_72h(c):
-        """Covariance of the Pc formula, and the largest Pc, at sigma x c."""
-        g = c**2 * cov[:, 0] + (hbr**2 / 4)[:, None, None] * np.eye(2)
-        return g, hbr**2 / (2 * np.sqrt(np.linalg.det(g)))
-
-    keep = at_72h(1)[1] > f.FLOOR
-    cov, hbr, n = cov[keep], hbr[keep], keep.sum()
-    reach = max(scale, 4)
-    (true, peak), (wide, peak_wide) = at_72h(1), at_72h(reach)
-    # Uniform draws in an ellipse that holds the region with a margin: 1e-8 instead of 1e-6.
-    floor_size = 2 * np.log(peak / f.FLOOR)
-    size = 2 * np.log(np.maximum(peak_wide / 1e-8, 1)) + floor_size
+    variance = np.diagonal(cov[:, 0], axis1=1, axis2=2)  # the axes are x and z at 72 h
+    keep = f.half_axes(variance, hbr, 1, f.FLOOR).all(1)
+    cov, hbr, variance, n = cov[keep], hbr[keep], variance[keep], keep.sum()
+    floor, reach = f.half_axes(variance, hbr, 1, f.FLOOR), max(scale, 4)
+    wide = f.region(variance, hbr, reach, 1e-8)  # a wider ellipse, to see what the region misses
     angle = rng.uniform(0, 2 * np.pi, n)
-    unit = np.sqrt(size * rng.random(n))[:, None] * np.stack([np.cos(angle), np.sin(angle)], -1)
-    first = np.einsum("nij,nj->ni", np.linalg.cholesky(wide), unit)
-    weight = size / floor_size * np.sqrt(np.linalg.det(wide) / np.linalg.det(true))
+    first = wide * np.sqrt(rng.random(n))[:, None] * np.stack([np.cos(angle), np.sin(angle)], -1)
+    weight = wide.prod(1) / floor.prod(1)
 
-    def pc(g, largest):
-        return largest * np.exp(-np.einsum("ni,nij,nj->n", first, np.linalg.inv(g), first) / 2)
-
-    below = pc(true, peak) < f.FLOOR
+    below = ((first / floor) ** 2).sum(1) > 1
     assert abs((weight * ~below).mean() - 1) < 0.05  # the weights give the floor its own area
-    outside = below & (pc(wide, peak_wide) < 1e-6)
+    outside = ((first / f.region(variance, hbr, reach)) ** 2).sum(1) > 1
     q = f.observe(f.follow(rng, first, cov), cov, hbr, scale)
     rows = []
     for cutoff, threshold in itertools.product((72, 24), (1e-5, 1e-4, 0)):
@@ -83,12 +73,42 @@ def burns_outside(job, n=200_000):
     return rows
 
 
+def height_part(path, rng, n=200_000):
+    """Share of events where the height part of an along-track burn is larger, in sigmas, than its
+    along-track part: at a random moment of the orbit and at the best one. Circular orbit."""
+    cov = path(rng, *joint_start(rng, n))
+    out = []
+    for hours in (24, 8):
+        turn = 2 * np.pi * hours * 60 / 98 + rng.uniform(-np.pi, np.pi, n)  # 98 min per orbit
+        sigma = np.sqrt(np.diagonal(cov[:, f.HOURS == hours][:, 0], axis1=1, axis2=2))
+        along = np.abs(4 * np.sin(turn) - 3 * turn) / sigma[:, 0]
+        out += [np.mean(x / sigma[:, 1] > along) for x in (2 * (1 - np.cos(turn)), 4)]
+    return out
+
+
+def tells_k(path, rng, n=60_000):
+    """How often the moves between CDMs tell k = 0.5 from k = 1 correctly, by 24 h and by 8 h
+    (likelihood ratio, both values equally likely)."""
+    cov = path(rng, *joint_start(rng, n))
+    vals = np.linalg.eigvalsh(cov[:, :-1] - cov[:, 1:])
+    real = vals > 1e-9 * np.trace(cov[:, 0], axis1=1, axis2=2)[:, None, None]
+    square = real * rng.standard_normal(vals.shape) ** 2  # moves in units of the true sigma
+    out = []
+    for hours in (24, 8):
+        steps = f.HOURS[1:] >= hours
+        q, d = square[:, steps].sum((1, 2)), real[:, steps].sum((1, 2))
+        small = (0.375 * 4 * q > d * np.log(2), 0.375 * q > d * np.log(2))  # says "k = 0.5"
+        out.append((small[0].mean() + 1 - small[1].mean()) / 2)
+    return out
+
+
 def main() -> None:
     rng = np.random.default_rng(1)
-    print("true Q: supported / refuted / inconclusive")
-    for q in (1.0, 1.01, 1.02, 1.03, 1.04, 1.05, 1.06, 1.07, 1.08):
-        yes, no = verdicts(q, rng)
-        print(f"  {q:.2f}: {yes:.1%} / {no:.1%} / {1 - yes - no:.1%}")
+    for width in (HALF_WIDTH, HALF_WIDTH / sqrt(2)):  # the target, and the target at twice the N
+        print(f"true Q: supported / refuted / inconclusive, half-width {width:.1%}")
+        for q in (1.0, 1.01, 1.02, 1.03, 1.04, 1.05, 1.06, 1.07, 1.08):
+            yes, no = verdicts(q, rng, width)
+            print(f"  {q:.2f}: {yes:.1%} / {no:.1%} / {1 - yes - no:.1%}")
     print("median shrink from 72 h to 8 h, decades of sigma")
     for label, start in (("separate", f.start), ("joint", joint_start)):
         for name, path in (("G-A", f.path_a), ("G-B", f.path_b)):
@@ -96,6 +116,14 @@ def main() -> None:
             print(
                 f"  {label} draw, {name}: {np.median(0.25 * np.log10(det[:, 0] / det[:, -1])):.3f}"
             )
+
+    print("height part of an along-track burn larger: 24 h random/best, 8 h random/best")
+    for name, path in (("G-A", f.path_a), ("G-B", f.path_b)):
+        print(f"  {name}:", " ".join(f"{x:.0%}" for x in height_part(path, rng)))
+
+    print("k = 0.5 told from k = 1 by the moves between CDMs, by 24 h and by 8 h")
+    for name, path in (("G-A", f.path_a), ("G-B", f.path_b)):
+        print(f"  {name}:", " ".join(f"{x:.0%}" for x in tells_k(path, rng)))
 
     print("% of burns from events below the floor / outside the region of section 8,")
     print("for thresholds 1e-5, 1e-4 and 0, from 72 h | from 24 h")
