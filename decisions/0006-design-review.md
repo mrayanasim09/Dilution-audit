@@ -137,5 +137,6 @@ The design of the simulator (2026-12-24) led to these changes. They replace the 
 29. **Rules that could be read in two ways are now exact:** breakdowns divide by all drawn events, the move to equal risk takes the nearest solution, and a bin of the MDP needs 200 effective events.
 30. **The pilot's N is doubled.** Without that, the chance of missing the target precision would be 50%. With it the usual half-width is about 1.4%, so the table of 16 now gives the chances at 2% and at 1.4%.
 31. **The MDP has no memory, and the plan says what that costs:** the moves between CDMs often reveal k. Each training event gets one k.
+32. **Rules for cases that go wrong** (added while the OSF form was filled in, before any result of the final design): what is used if no candidate meets the cap, when H1 then counts as not tested, when a run may be repeated, and how a share in percent is computed. The earlier k = 1 runs of the MDP are now disclosed with both settings.
 
 The numbers in 19 and 23 to 25 are printed by `scripts/plan_numbers.py` and `scripts/check_kelvins.py`, except the noise in 23.
