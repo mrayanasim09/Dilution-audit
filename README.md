@@ -2,7 +2,7 @@
 
 **Stress-test satellite collision-avoidance decision policies against a wrong tracking covariance.**
 
-> Status: pre-alpha (Phase 1 complete: Pc code and gates G1–G3). No results yet. The study design in [`prereg/HYPOTHESES.md`](prereg/HYPOTHESES.md) was [registered on OSF](https://osf.io/dj3g4) on 2026-12-24, before the full experiment. The binding version is tagged `prereg-v1`. Progress against the validation gates is tracked in [`ROADMAP.md`](ROADMAP.md).
+> Status: pre-alpha (Pc code and the simulator of close passes; gates G1–G3 and the simulator gate pass). No results yet. The study design in [`prereg/HYPOTHESES.md`](prereg/HYPOTHESES.md) was [registered on OSF](https://osf.io/dj3g4) on 2026-12-24, before the full experiment. The binding version is tagged `prereg-v1`. Progress against the validation gates is tracked in [`ROADMAP.md`](ROADMAP.md).
 
 ## The question
 
@@ -28,14 +28,36 @@ This project asks:
 - splits the added risk into a **decision error** and a **burn-size error**,
 - breaks results down by a signed dilution coordinate.
 
-Planned interface (not final):
+The simulator exists. The policies and `audit()` come later.
+
+## Try the simulator
+
+```bash
+python -m pip install git+https://github.com/mrayanasim09/Dilution-audit
+```
 
 ```python
-from dilution_audit import audit, simulate
+from dilution_audit import simulate
+from dilution_audit.pc import pc_circle_many
 
-events = simulate("G-A", n=100_000, seed=1)
-seen = events.observed(k=0.5)  # what a policy sees when the reported sigma is half the true one
-report = audit(my_policy, events)
+events = simulate("G-A", n=10_000, seed=1)
+seen = events.observed(k=0.5)  # reported sigma is half the true one
+now = seen.until(24)  # what a policy knows 24 h before closest approach
+pc = pc_circle_many(now.miss[:, -1], now.cov[:, -1], now.hbr)
+print(events.mean(pc >= 1e-4))  # weighted number of alerts per conjunction
+risk = pc_circle_many(events.estimate[:, -1], events.true_cov[:, -1], events.hbr)
+print(events.mean(risk))  # collision risk if nobody ever burns
+```
+
+- **Units:** km and hours. In the encounter plane, x is the long axis of the starting covariance and the direction of a burn, and z is the short axis.
+- **Averages:** use `events.mean`. Events have different weights, so `np.mean` gives a wrong answer.
+- **No looking ahead:** at time `t` a policy may only use `seen.until(t)`. Later updates are close to the truth.
+- **`reach`:** if your policy inflates sigma more than 4 times, or `k` is above 1, raise `reach` (see `help(simulate)`).
+
+Planned, not final:
+
+```python
+report = audit(my_policy, events, k=0.5)
 ```
 
 ## How correctness is checked
@@ -45,6 +67,7 @@ Results are not produced until every validation gate passes. The gates are:
 - reproducing NASA CARA's public 2D Pc test cases,
 - agreeing with independent Pc implementations,
 - Monte Carlo vs analytic Pc agreeing within 3 standard errors,
+- simulated errors having exactly the covariance they claim, and counted collisions agreeing with the exact Pc,
 - a hand-traced toy MDP,
 - replicating a published baseline,
 - one-command regeneration of every figure.

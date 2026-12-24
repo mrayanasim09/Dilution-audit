@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `simulate`, `Events` and `Observed`: weighted close passes from two covariance models, with true and reported values kept apart, and `scale` to make a covariance wrong. The gate in `tests/test_scenario_gate.py` checks the errors and the collision count.
 - `dilution_audit.pc`: 2D Pc in the encounter plane (circle, square, equal-area square), CARA-style covariance remediation, maximum Pc over covariance scale, signed dilution coordinate, Monte Carlo Pc with standard error.
 - G1 fixture from NASA CARA_Analysis_Tools (11 Alfano 2009 cases and the Omitron case) and its build script; G2 agreement tests against pyrmathconjunction and keepout-ca (`[oracle]` extra, separate CI job); G3 Monte Carlo agreement and property tests.
 - `pc_circle_many`, `max_pc_over_scale_many` and `dilution_coordinate_many` for many events at once.
