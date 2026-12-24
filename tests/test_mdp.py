@@ -104,8 +104,10 @@ def test_thin_bins_use_the_pc_bin_and_then_the_fixed_rule() -> None:
 
 
 def test_effective_count() -> None:
+    """With the default, because the registered plan fixes it at 200."""
+
     def level(weight: np.ndarray) -> int:
-        return int(levels(np.zeros((1, len(weight)), int), 1, weight, 1, 200.0)[0, 0])
+        return int(levels(np.zeros((1, len(weight)), int), 1, weight, 1)[0, 0])
 
     assert level(np.ones(200)) == 0
     assert level(np.full(200, 0.37)) == 0

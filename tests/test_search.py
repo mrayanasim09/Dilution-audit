@@ -82,6 +82,12 @@ def test_several_goals_give_the_same_as_one(events: Events, s: np.ndarray) -> No
             np.testing.assert_array_equal(a, b)
 
 
+def test_tables_need_a_wide_enough_region(events: Events, s: np.ndarray) -> None:
+    k = np.where(np.arange(8_000) == 7, 1.41, 1.0)
+    with pytest.raises(ValueError, match="reach"):
+        next(tables(events, k, 4.0, [1e-5], s))
+
+
 def test_one_k_per_event(events: Events, s: np.ndarray) -> None:
     k = np.where(np.arange(8_000) % 2, 0.5, 1.0)
     [mixed] = tables(events, k, 2.0, [1e-4], s)

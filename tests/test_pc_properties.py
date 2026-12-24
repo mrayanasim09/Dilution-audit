@@ -1,6 +1,7 @@
 """Gate G3 (Monte Carlo vs analytic Pc) and mathematical properties of the Pc routines."""
 
 import itertools
+import tracemalloc
 from collections.abc import Callable
 
 import numpy as np
@@ -302,6 +303,19 @@ def test_many_events_match_one_at_a_time() -> None:
     cov, hbr = np.concatenate([cov, [np.diag([1e-6, 100.0])]]), np.append(hbr, 20.0)
     one = [pc_2d_plane(m, c, h) for m, c, h in zip(miss, cov, hbr, strict=True)]
     assert pc_circle_many(miss, cov, hbr) == pytest.approx(one, rel=1e-9)
+
+
+def test_many_events_are_computed_in_parts() -> None:
+    rng = np.random.default_rng(0)
+    miss, cov = rng.normal(size=(60_000, 2)), np.tile(np.eye(2), (60_000, 1, 1))
+    tracemalloc.start()
+    pc = pc_circle_many(miss, cov, 0.1)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert peak < 2e8  # all at once: 3e8
+    some = np.r_[0, 19_999, 20_000, 59_999]
+    np.testing.assert_array_equal(pc[some], pc_circle_many(miss[some], cov[some], 0.1))
+    assert len(pc_circle_many(miss[:0], cov[:0], 0.1)) == 0
 
 
 def test_many_events_with_tiny_covariances_match_the_exact_pc() -> None:

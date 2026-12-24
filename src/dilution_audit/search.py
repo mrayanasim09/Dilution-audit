@@ -12,8 +12,8 @@ from typing import NamedTuple
 import numpy as np
 
 from dilution_audit.mdp import MDP, Grid, IntArray, induct, levels, state
-from dilution_audit.pc import FloatArray
-from dilution_audit.policy import BoolArray, _dilution, _pc, burn_size
+from dilution_audit.pc import FloatArray, dilution_coordinate_many, pc_circle_many
+from dilution_audit.policy import BoolArray, burn_size
 from dilution_audit.scenario import HOURS, Events
 
 INFLATIONS = (1.0, 1.41, 2.0, 2.83, 4.0)
@@ -40,7 +40,7 @@ def dilution(events: Events) -> FloatArray:
     """Dilution coordinate at k = 1, shape (updates, events). Slow, so compute it once."""
     return np.stack(
         [
-            _dilution(events.estimate[:, i], events.true_cov[:, i], events.hbr)
+            dilution_coordinate_many(events.estimate[:, i], events.true_cov[:, i], events.hbr)
             for i in range(len(events.hours))
         ]
     )
@@ -58,9 +58,12 @@ def tables(
     ``k`` is one number or one per event, and ``s`` comes from ``dilution(events)``.
     """
     used = np.broadcast_to(np.asarray(k, dtype=float) * inflation, events.hbr.shape)
+    events.check_reach(np.max(used))
     cov = used[:, None, None, None] ** 2 * events.true_cov
-    pc = np.stack([_pc(events.estimate[:, i], cov[:, i], events.hbr) for i in range(len(s))])
-    wait = _pc(events.estimate[:, -1], events.true_cov[:, -1], events.hbr)
+    pc = np.stack(
+        [pc_circle_many(events.estimate[:, i], cov[:, i], events.hbr) for i in range(len(s))]
+    )
+    wait = pc_circle_many(events.estimate[:, -1], events.true_cov[:, -1], events.hbr)
     # s = log10(sigma / sigma at the largest Pc), so a factor on sigma only shifts it.
     shifted = s + np.log10(used)
     for goal in goals:
@@ -71,7 +74,7 @@ def tables(
             move = burn_size(after, cov[j, i], events.hbr[j], goal)
             cost[i, j] = np.abs(move) / (3600.0 * hours)
             after[:, 0] += move
-            risk[i, j] = _pc(after, events.true_cov[j, i], events.hbr[j])
+            risk[i, j] = pc_circle_many(after, events.true_cov[j, i], events.hbr[j])
         yield Table(pc, cost, risk, shifted, wait, events.weight)
 
 

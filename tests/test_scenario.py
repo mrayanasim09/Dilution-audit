@@ -155,7 +155,8 @@ def test_shapes_and_repeatability(generator: str) -> None:
         "true_cov": (n, 9, 2, 2),
         "true_miss": (n, 2),
     }
-    assert {f.name for f in fields(one)} == set(shapes)
+    assert {f.name for f in fields(one)} == {*shapes, "reach"}
+    assert (one.reach, simulate(generator, 10, seed=3, reach=8).reach) == (4.0, 8)
     for name, shape in shapes.items():
         assert getattr(one, name).shape == shape
         assert np.isfinite(getattr(one, name)).all()
@@ -224,6 +225,7 @@ def test_mean() -> None:
         estimate=np.zeros((2, 1, 2)),
         true_cov=np.tile(np.eye(2), (2, 1, 1, 1)),
         true_miss=np.zeros((2, 2)),
+        reach=4.0,
     )
     assert two.mean([2.0, 4.0]) == 7.0
     assert two.mean(np.array([False, True])) == 1.5

@@ -8,8 +8,8 @@ from typing import Literal
 import numpy as np
 from numpy.typing import NDArray
 
-from dilution_audit.pc import FloatArray
-from dilution_audit.policy import BoolArray, _dilution, _pc, burn_size
+from dilution_audit.pc import FloatArray, dilution_coordinate_many, pc_circle_many
+from dilution_audit.policy import BoolArray, burn_size
 from dilution_audit.scenario import Observed
 
 IntArray = NDArray[np.intp]
@@ -116,8 +116,8 @@ class MDP:
             raise ValueError(f"the policy was not trained for {seen.hours[-1]} h")
         miss, cov = seen.miss[:, -1], self.inflation**2 * seen.cov[:, -1]
         cost = np.abs(self.size(seen)) / (3600.0 * seen.hours[-1])
-        s = _dilution(miss, cov, seen.hbr) if self.dilution else None
-        x = state(self.grid, _pc(miss, cov, seen.hbr), cost, s, self.cost_edges)
+        s = dilution_coordinate_many(miss, cov, seen.hbr) if self.dilution else None
+        x = state(self.grid, pc_circle_many(miss, cov, seen.hbr), cost, s, self.cost_edges)
         burn: BoolArray = self.table[now[0]][x] & (cost > 0.0)
         return burn
 

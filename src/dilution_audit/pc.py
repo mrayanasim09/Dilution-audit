@@ -221,12 +221,17 @@ def pc2d(
 # ----------------------------------------------------------------------------- many events at once
 
 _NODES, _WEIGHTS = np.polynomial.legendre.leggauss(64)
+_AT_ONCE = 20_000  # events; each needs about 5 kB while its Pc is computed
 
 
 def _circle_many(
     miss: FloatArray, vals: FloatArray, hbr: FloatArray
 ) -> tuple[FloatArray, FloatArray]:
     """Pc for n events in principal axes, and E[squared Mahalanobis distance | collision]."""
+    if len(hbr) > _AT_ONCE:
+        parts = [slice(i, i + _AT_ONCE) for i in range(0, len(hbr), _AT_ONCE)]
+        done = [_circle_many(miss[j], vals[j], hbr[j]) for j in parts]
+        return np.concatenate([d[0] for d in done]), np.concatenate([d[1] for d in done])
     pc, mean = _disc_integral(miss, vals, hbr, split=False)
     # If both sigmas are tiny next to the radius, the edge of the disc is a step for 64 nodes.
     tiny = vals[:, 1] < (0.02 * hbr) ** 2
@@ -284,7 +289,6 @@ def pc_circle_many(miss: ArrayLike, cov2d: ArrayLike, hbr: ArrayLike) -> FloatAr
     """``pc_2d_plane`` (circle) for n events: ``miss`` (n, 2), ``cov2d`` (n, 2, 2), ``hbr`` (n,).
 
     The relative difference is below 1e-7 for Pc above 1e-11, but can reach 0.3% near 1e-24.
-    Uses about 5 kB of memory per event, so pass large sets in chunks.
     """
     return _circle_many(*_to_principal(miss, cov2d, hbr))[0]
 

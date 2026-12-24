@@ -35,8 +35,8 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Install
         run: python -m pip install -e ".[test]"
-      - name: Fast tests
-        run: pytest -m "not slow" --cov=dilution_audit --cov-report=term-missing
+      - name: Tests
+        run: pytest --cov=dilution_audit --cov-report=term-missing
 
   oracles:
     # Gate G2: agreement with independent Pc implementations (test-only dependencies).

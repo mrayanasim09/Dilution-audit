@@ -177,10 +177,17 @@ class Events:
     estimate: FloatArray  #: (n, 9, 2), estimated miss at every update
     true_cov: FloatArray  #: (n, 9, 2, 2), covariance of the error of the estimate
     true_miss: FloatArray  #: (n, 2)
+    reach: float  #: see ``simulate``
 
     def observed(self, k: float | tuple[float, float] = 1.0) -> Observed:
         """What a policy sees when the reported sigma is ``k`` times the true one."""
         return Observed(self.hours, self.hbr, self.estimate, scale(self.true_cov, k))
+
+    def check_reach(self, factor: float) -> None:
+        """Raise if a policy that sees the true sigma times ``factor`` could burn for passes that
+        were not simulated."""
+        if factor > self.reach * (1.0 + 1e-9):
+            raise ValueError(f"simulate these events with a reach of at least {factor:.3g}")
 
     def mean(self, x: ArrayLike) -> float:
         """Mean of one value per event, per conjunction whose Pc at 72 h is at least 1e-7.
@@ -246,7 +253,7 @@ def simulate(
     for i in range(1, len(HOURS)):
         estimate[:, i] = estimate[:, i - 1] + _draw(rng, cov[:, i - 1] - cov[:, i])
     true_miss = estimate[:, -1] + _draw(rng, cov[:, -1])
-    return Events(HOURS.copy(), hbr, weight, estimate, cov, true_miss)
+    return Events(HOURS.copy(), hbr, weight, estimate, cov, true_miss, reach)
 
 
 def _draw(rng: np.random.Generator, cov: FloatArray) -> FloatArray:

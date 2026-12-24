@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import NamedTuple, Protocol
 
 import numpy as np
 from numpy.typing import NDArray
 
-from dilution_audit.pc import FloatArray, dilution_coordinate_many, pc_circle_many
+from dilution_audit.pc import FloatArray, pc_circle_many
 from dilution_audit.scenario import Events, Observed
 
 BoolArray = NDArray[np.bool_]
@@ -23,7 +22,7 @@ def burn_size(miss: FloatArray, cov: FloatArray, hbr: FloatArray, goal: float) -
     """
     _check_goal(goal)
     out = np.zeros(len(hbr))
-    i = np.flatnonzero(_pc(miss, cov, hbr) > goal)
+    i = np.flatnonzero(pc_circle_many(miss, cov, hbr) > goal)
     right = _way_out(miss[i], cov[i], hbr[i], goal, 1.0)
     left = _way_out(miss[i], cov[i], hbr[i], goal, -1.0)
     out[i] = np.where(left < right, -left, right)
@@ -33,25 +32,6 @@ def burn_size(miss: FloatArray, cov: FloatArray, hbr: FloatArray, goal: float) -
 def _check_goal(goal: float) -> None:
     if not 1e-12 <= goal < 1.0:
         raise ValueError("goal must be a probability from 1e-12 to below 1")
-
-
-def _in_chunks(
-    function: Callable[[FloatArray, FloatArray, FloatArray], FloatArray],
-) -> Callable[[FloatArray, FloatArray, FloatArray], FloatArray]:
-    """The functions for many events need 5 kB per event, so give them 20,000 at a time."""
-
-    def chunked(miss: FloatArray, cov: FloatArray, hbr: FloatArray) -> FloatArray:
-        out = np.empty(len(hbr))
-        for i in range(0, len(hbr), 20_000):
-            j = slice(i, i + 20_000)
-            out[j] = function(miss[j], cov[j], hbr[j])
-        return out
-
-    return chunked
-
-
-_pc = _in_chunks(pc_circle_many)
-_dilution = _in_chunks(dilution_coordinate_many)
 
 
 def _way_out(
@@ -75,7 +55,7 @@ def _way_out(
         t, at = todo, miss[todo].copy()
         at[:, 0] += sign * x[t]
         with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
-            f = np.log(_pc(at, cov[t], hbr[t])) - np.log(goal)
+            f = np.log(pc_circle_many(at, cov[t], hbr[t])) - np.log(goal)
             step = x[t] + f / (a[t] * x[t] + b[t])
         low[t], high[t] = np.where(f > 0.0, x[t], low[t]), np.where(f > 0.0, high[t], x[t])
         done = (np.abs(f) < 1e-9) | (high[t] - low[t] < 1e-12 * high[t])
@@ -127,7 +107,8 @@ class Rule:
         if seen.hours[-1] > self.cutoff:
             return np.zeros(len(seen.hbr), dtype=bool)
         burn: BoolArray = (
-            _pc(seen.miss[:, -1], self.inflation**2 * seen.cov[:, -1], seen.hbr) >= self.threshold
+            pc_circle_many(seen.miss[:, -1], self.inflation**2 * seen.cov[:, -1], seen.hbr)
+            >= self.threshold
         )
         return burn
 
@@ -155,12 +136,17 @@ def evaluate(
     With ``size_k``, burns are sized from a covariance that is wrong by ``size_k`` instead, while
     the decision still uses ``k``. ``burns`` is the largest number of burns per event.
     Fuel is |move| / lead time, so it is meant for ratios.
+
+    Raises ``ValueError`` if ``k`` times ``policy.inflation`` (1 if there is no such attribute) is
+    larger than the ``reach`` of the events: burns for passes that were not simulated would be
+    missing.
     """
     if burns < 1:
         raise ValueError("burns must be at least 1")
+    events.check_reach(np.max(k) * getattr(policy, "inflation", 1.0))
     n, last = len(events.hbr), len(events.hours) - 1
     decide = events.observed(k)
-    act = None if size_k is None or size_k == k else events.observed(size_k)
+    act = None if size_k is None else events.observed(size_k)
     fuel, move = np.zeros(n), np.zeros(n)
     count, end = np.zeros(n, dtype=int), np.full(n, last)
 
@@ -193,7 +179,7 @@ def evaluate(
     row = np.arange(n)
     miss = events.estimate[row, end]
     miss[:, 0] += move
-    return Outcome(fuel, _pc(miss, events.true_cov[row, end], events.hbr))
+    return Outcome(fuel, pc_circle_many(miss, events.true_cov[row, end], events.hbr))
 
 
 def _after(seen: Observed, move: FloatArray) -> Observed:

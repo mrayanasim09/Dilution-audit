@@ -199,6 +199,7 @@ def one_event() -> Events:
         estimate=np.array([[[0.5, 0.01], [0.7, 0.02]]]),
         true_cov=np.array([np.diag([1.0, 0.01]), np.diag([0.5, 0.005])])[None],
         true_miss=np.zeros((1, 2)),
+        reach=4.0,
     )
 
 
@@ -235,6 +236,23 @@ def test_policy_sees_only_the_past(one_event: Events) -> None:
     assert [seen.hours.tolist() for seen in stub.seen] == [[16.0], [16.0, 8.0]]
     np.testing.assert_allclose(stub.seen[1].miss[0, :, 0], [1.5, 1.7])
     np.testing.assert_allclose(stub.seen[1].cov, 0.25 * one_event.true_cov)
+
+
+def test_too_small_a_region_raises() -> None:
+    events = simulate("G-A", 200, seed=6, reach=4)
+    evaluate(Rule(24.0, 1e-4, 4.0), events, 1.0)
+    evaluate(Rule(24.0, 1e-4, 2.0), events, (0.5, 2.0))
+    for inflation, k in ((4.0, 1.41), (2.83, (0.5, 2.0)), (8.0, 1.0), (1.0, 5.0)):
+        with pytest.raises(ValueError, match="reach"):
+            evaluate(Rule(24.0, 1e-4, inflation), events, k)
+    evaluate(Rule(24.0, 1e-4, 4.0), events, 1.0, size_k=2.0)  # sizing adds no new events
+
+
+def test_size_k_may_be_an_array() -> None:
+    events = simulate("G-A", 200, seed=6)
+    pair = np.array([0.5, 1.0])
+    a = evaluate(Rule(24.0, 1e-4), events, pair, pair)  # type: ignore[arg-type]
+    np.testing.assert_array_equal(a.risk, evaluate(Rule(24.0, 1e-4), events, (0.5, 1.0)).risk)
 
 
 def test_size_is_asked_only_where_the_policy_burns() -> None:

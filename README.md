@@ -52,7 +52,7 @@ print(events.mean(risk))  # collision risk if nobody ever burns
 - **Units:** km and hours. In the encounter plane, x is the long axis of the starting covariance and the direction of a burn, and z is the short axis.
 - **Averages:** use `events.mean`. Events have different weights, so `np.mean` gives a wrong answer.
 - **No looking ahead:** at time `t` a policy may only use `seen.until(t)`. Later updates are close to the truth.
-- **`reach`:** if your policy inflates sigma more than 4 times, or `k` is above 1, raise `reach` (see `help(simulate)`).
+- **`reach`:** the largest factor on sigma, `k` times your policy's own inflation, that these events can be used for (4 if you say nothing). `evaluate` stops with an error above it. If your own policy inflates sigma, give it an `inflation` attribute.
 
 ## Test a policy
 
@@ -111,7 +111,7 @@ See [`ROADMAP.md`](ROADMAP.md).
 
 ```bash
 python -m pip install -e ".[test]"
-pytest -m "not slow"      # fast tests (what CI runs)
+pytest
 ```
 
 Lint and type checks run on Python 3.11. On newer versions `[dev]` can make pip install a numpy pre-release.

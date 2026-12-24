@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 - `Rule`, `evaluate`, `Policy` and `Outcome`: static rules with exact burn sizes, and an evaluator for any policy that separates the decision from the burn size and allows a second burn.
+- `Events.reach`: `evaluate` raises if a policy inflates sigma more than the simulated region covers.
+- The Pc functions for many events work in parts, so memory no longer grows by 5 kB per event.
 - `mdp` and `search`: an MDP trained by backward induction, and the tuning of rules and MDPs under a risk cap.
 - `validation/kuhl_replication.md`: an attempt to replicate the rules of Kuhl et al., Table 4, which does not meet the pass rule (gate G5 stays open).
 - `simulate`, `Events` and `Observed`: weighted close passes from two covariance models, with true and reported values kept apart, and `scale` to make a covariance wrong. The gate in `tests/test_scenario_gate.py` checks the errors and the collision count.
