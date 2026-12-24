@@ -14,7 +14,7 @@ from dilution_audit.pc import pc_circle_many
 
 
 def _check_errors(events: Events) -> None:
-    """The errors have the covariance they claim, and each step is independent of later errors."""
+    """The errors have the claimed covariance, and each step is independent of all later errors."""
     n = len(events.hbr)
     root = np.linalg.cholesky(events.true_cov)
     error = events.estimate - events.true_miss[:, None]
@@ -25,7 +25,8 @@ def _check_errors(events: Events) -> None:
     z = whiten(root, error)
     own = np.einsum("nki,nkj->kij", z, z) / n
     step = whiten(root[:, :-1], error[:, :-1] - error[:, 1:])
-    cross = np.einsum("nki,nkj->kij", step, z[:, 1:]) / n
+    cross = np.einsum("nki,nlj->klij", step, z[:, 1:]) / n
+    cross = cross[np.triu_indices(len(cross))]  # step k against the errors at every update after it
     assert np.abs(own - np.eye(2)).max() <= 5 * np.sqrt(2 / n)
     assert np.abs(cross).max() <= 5 / np.sqrt(n)
 
@@ -35,7 +36,7 @@ def test_errors_have_the_covariance_they_claim(generator: str) -> None:
     _check_errors(simulate(generator, 100_000, seed=1))
 
 
-@pytest.mark.parametrize("fault", ["last error", "independent errors", "wrong axes"])
+@pytest.mark.parametrize("fault", ["last error", "independent errors", "wrong axes", "late link"])
 def test_the_gate_catches_wrong_simulators(fault: str) -> None:
     events = simulate("G-A", 100_000, seed=1)
     last, truth = events.estimate[:, -1], events.true_miss
@@ -45,6 +46,12 @@ def test_the_gate_catches_wrong_simulators(fault: str) -> None:
         noise = np.random.default_rng(2).standard_normal((*events.estimate.shape, 1))
         draw = (np.linalg.cholesky(events.true_cov) @ noise)[..., 0]
         wrong = replace(events, estimate=truth[:, None] + draw)
+    elif fault == "late link":  # the first error follows the last one, not the second
+        z = np.linalg.solve(np.linalg.cholesky(events.true_cov[:, -1]), (last - truth)[..., None])
+        first = truth + (np.linalg.cholesky(events.true_cov[:, 0]) @ z)[..., 0]
+        wrong = replace(
+            events, estimate=np.concatenate([first[:, None], events.estimate[:, 1:]], 1)
+        )
     else:  # variances 1.6 and 0.4 times the true ones, so the determinant changes little
         error = (events.estimate - truth[:, None]) * np.sqrt([1.6, 0.4])
         wrong = replace(events, estimate=truth[:, None] + error)

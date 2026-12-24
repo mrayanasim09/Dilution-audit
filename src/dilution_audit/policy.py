@@ -21,14 +21,18 @@ def burn_size(miss: FloatArray, cov: FloatArray, hbr: FloatArray, goal: float) -
     ``miss`` (n, 2), ``cov`` (n, 2, 2) and ``hbr`` (n,) describe n events. The sign is the
     direction. Pc is log-concave along a line, so there is exactly one way out on each side.
     """
-    if not 1e-12 <= goal < 1.0:
-        raise ValueError("goal must be a probability from 1e-12 to below 1")
+    _check_goal(goal)
     out = np.zeros(len(hbr))
     i = np.flatnonzero(_pc(miss, cov, hbr) > goal)
     right = _way_out(miss[i], cov[i], hbr[i], goal, 1.0)
     left = _way_out(miss[i], cov[i], hbr[i], goal, -1.0)
     out[i] = np.where(left < right, -left, right)
     return out
+
+
+def _check_goal(goal: float) -> None:
+    if not 1e-12 <= goal < 1.0:
+        raise ValueError("goal must be a probability from 1e-12 to below 1")
 
 
 def _in_chunks(
@@ -86,15 +90,16 @@ class Policy(Protocol):
     """Anything that can say when to burn and how far.
 
     Both methods get the updates up to now and must give the same answer for the same data. After
-    a burn, all estimates in ``seen`` include the move. ``size`` may be called with a different
-    reported covariance than ``burn``, to separate the two errors: do not carry it over.
+    a burn, all estimates in ``seen`` include the move. ``size`` is asked only about the events
+    for which ``burn`` said yes, and possibly with a different reported covariance, to separate
+    the two errors: do not carry it over.
     """
 
     def burn(self, seen: Observed) -> BoolArray:
         """(n,): burn now?"""
 
     def size(self, seen: Observed) -> FloatArray:
-        """(n,): move along x in km, with a sign. 0 means that no burn is needed."""
+        """One number per event in ``seen``: move along x in km, with a sign. 0 means no burn."""
 
 
 @dataclass(frozen=True)
@@ -108,6 +113,15 @@ class Rule:
     threshold: float
     inflation: float = 1.0
     goal: float = 10**-5.5
+
+    def __post_init__(self) -> None:
+        if not 0.0 < self.cutoff < np.inf:
+            raise ValueError("cutoff must be a positive number of hours")
+        if not 0.0 < self.threshold <= 1.0:
+            raise ValueError("threshold must be a probability above 0")
+        if not 0.0 < self.inflation < np.inf:
+            raise ValueError("inflation must be positive and finite")
+        _check_goal(self.goal)
 
     def burn(self, seen: Observed) -> BoolArray:
         if seen.hours[-1] > self.cutoff:
@@ -150,27 +164,31 @@ def evaluate(
     fuel, move = np.zeros(n), np.zeros(n)
     count, end = np.zeros(n, dtype=int), np.full(n, last)
 
-    def size_from(seen: Observed) -> FloatArray:
-        size = np.asarray(policy.size(seen), dtype=float)
-        if size.shape != (n,) or not np.isfinite(size).all():
+    def size_of(who: NDArray[np.intp], reported: Observed) -> FloatArray:
+        seen = Observed(
+            reported.hours, *(x[who] for x in (reported.hbr, reported.miss, reported.cov))
+        )
+        size = np.asarray(policy.size(_after(seen, move[who])), dtype=float)
+        if size.shape != who.shape or not np.isfinite(size).all():
             raise ValueError("size must return one finite number per event")
         return size
 
     for i, hours in enumerate(events.hours):
-        seen = _after(decide.until(hours), move)
+        now = decide.until(hours)
+        seen = _after(now, move)
         burn = np.asarray(policy.burn(seen))
         if burn.shape != (n,) or burn.dtype != bool:
             raise ValueError("burn must return one bool per event")
-        size = size_from(seen)
-        burn = burn & (size != 0.0) & (count < burns)
-        if act is not None:
-            size = size_from(_after(act.until(hours), move))
-            burn &= size != 0.0
-        size = np.where(burn, size, 0.0)
-        fuel += np.abs(size) / (3600.0 * hours)
-        move += size
-        count += burn
-        end[burn & (count == burns)] = i
+        who = np.flatnonzero(burn & (count < burns))
+        size = size_of(who, now) if len(who) else np.zeros(0)
+        who, size = who[size != 0.0], size[size != 0.0]
+        if act is not None and len(who):
+            size = size_of(who, act.until(hours))
+            who, size = who[size != 0.0], size[size != 0.0]
+        fuel[who] += np.abs(size) / (3600.0 * hours)
+        move[who] += size
+        count[who] += 1
+        end[who[count[who] == burns]] = i
     # Once no burn is left, later updates change nothing, so the risk is known at that point.
     row = np.arange(n)
     miss = events.estimate[row, end]

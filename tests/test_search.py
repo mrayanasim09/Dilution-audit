@@ -19,7 +19,7 @@ from dilution_audit.search import (
     score,
     search_mdps,
     splits,
-    table,
+    tables,
 )
 
 GRID = Grid()
@@ -50,7 +50,7 @@ def test_registered_family() -> None:
 def test_tables_agree_with_evaluate(events: Events, s: np.ndarray, version: str, k: float) -> None:
     """Every event gets the same fuel and risk from the tables and from the evaluator."""
     inflation, goal = 1.41, 1e-5
-    t = table(events, k, inflation, goal, s)
+    [t] = tables(events, k, inflation, [goal], s)
     policy: Rule | MDP
     if version == "rule":
         policy = Rule(40.0, 1e-4, inflation, goal)
@@ -74,11 +74,19 @@ def test_tables_agree_with_evaluate(events: Events, s: np.ndarray, version: str,
     np.testing.assert_allclose(out.risk, np.where(burned, t.risk[first, row], t.wait), rtol=1e-12)
 
 
+def test_several_goals_give_the_same_as_one(events: Events, s: np.ndarray) -> None:
+    for goal, t in zip(GOALS, tables(events, 0.5, 2.0, GOALS, s), strict=True):
+        [alone] = tables(events, 0.5, 2.0, [goal], s)
+        np.testing.assert_array_equal(t.cost > 0.0, t.pc > goal)
+        for a, b in zip(t, alone, strict=True):
+            np.testing.assert_array_equal(a, b)
+
+
 def test_one_k_per_event(events: Events, s: np.ndarray) -> None:
     k = np.where(np.arange(8_000) % 2, 0.5, 1.0)
-    mixed = table(events, k, 2.0, 1e-4, s)
+    [mixed] = tables(events, k, 2.0, [1e-4], s)
     for part, value in ((k == 0.5, 0.5), (k == 1.0, 1.0)):
-        same = table(events, value, 2.0, 1e-4, s)
+        [same] = tables(events, value, 2.0, [1e-4], s)
         for name in ("pc", "cost", "risk", "s"):
             np.testing.assert_array_equal(
                 getattr(mixed, name)[:, part], getattr(same, name)[:, part]
@@ -86,7 +94,7 @@ def test_one_k_per_event(events: Events, s: np.ndarray) -> None:
 
 
 def test_rule_scores_match_the_evaluator(events: Events, s: np.ndarray) -> None:
-    scores = rule_scores(table(events, 0.5, 2.0, 3e-5, s))
+    scores = rule_scores(next(tables(events, 0.5, 2.0, [3e-5], s)))
     assert scores.shape == (279, 2)
     for i in (0, 47, 130, 196, 278):
         out = evaluate(Rule(*RULES[i], 2.0, 3e-5), events, 0.5)
@@ -94,7 +102,7 @@ def test_rule_scores_match_the_evaluator(events: Events, s: np.ndarray) -> None:
 
 
 def test_cost_edges(events: Events, s: np.ndarray) -> None:
-    t = table(events, 1.0, 1.0, 1e-5, s)
+    [t] = tables(events, 1.0, 1.0, [1e-5], s)
     used = [c for row in t.cost for c in row if c > 0.0]  # all updates together, no weights
     np.testing.assert_allclose(cost_edges(t, GRID), np.quantile(used, [0.25, 0.5, 0.75]))
     assert cost_edges(t._replace(cost=np.zeros_like(t.cost)), GRID).tolist() == [np.inf] * 3

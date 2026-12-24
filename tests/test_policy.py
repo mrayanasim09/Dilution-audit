@@ -81,6 +81,21 @@ def test_rule_waits_for_cutoff_and_threshold() -> None:
     assert Rule(24.0, 1e-9, 4.0).burn(seen)[1] != Rule(24.0, 1e-9).burn(seen)[1]
 
 
+@pytest.mark.parametrize(
+    ("name", "bad"),
+    [
+        *(("cutoff", x) for x in (np.nan, np.inf, 0.0)),
+        *(("threshold", x) for x in (np.nan, 0.0, 1.1)),
+        *(("inflation", x) for x in (np.nan, 0.0, -2.0)),
+        *(("goal", x) for x in (np.nan, 0.0, 1.0)),
+    ],
+)
+def test_bad_rules_raise(name: str, bad: float) -> None:
+    good = {"cutoff": 24.0, "threshold": 1e-4, "inflation": 1.0, "goal": 1e-5}
+    with pytest.raises(ValueError, match=name):
+        Rule(**(good | {name: bad}))
+
+
 def test_rule_is_kuhl_algorithm_4() -> None:
     """The rule-based planner of Kuhl et al. (arXiv:2501.02667), as a loop over the updates."""
     rng, n, hours = np.random.default_rng(7), 2_000, np.arange(72.0, 0.0, -8.0)
@@ -220,6 +235,22 @@ def test_policy_sees_only_the_past(one_event: Events) -> None:
     assert [seen.hours.tolist() for seen in stub.seen] == [[16.0], [16.0, 8.0]]
     np.testing.assert_allclose(stub.seen[1].miss[0, :, 0], [1.5, 1.7])
     np.testing.assert_allclose(stub.seen[1].cov, 0.25 * one_event.true_cov)
+
+
+def test_size_is_asked_only_where_the_policy_burns() -> None:
+    events = simulate("G-A", 500, seed=6)
+    asked: list[int] = []
+
+    class Counting(Rule):
+        def size(self, seen: Observed) -> np.ndarray:
+            asked.append(len(seen.hbr))
+            assert np.all(self.burn(seen))
+            return super().size(seen)
+
+    out = evaluate(Counting(24.0, 1e-4), events, 0.5)
+    plain = evaluate(Rule(24.0, 1e-4), events, 0.5)
+    np.testing.assert_array_equal(out.fuel, plain.fuel)
+    assert 0 < sum(asked) < 500
 
 
 def test_bad_policy_output_raises(one_event: Events) -> None:

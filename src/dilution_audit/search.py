@@ -6,7 +6,7 @@ The study uses this to tune the static rules and the MDP. To score one policy, u
 from __future__ import annotations
 
 import itertools
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from typing import NamedTuple
 
 import numpy as np
@@ -46,25 +46,33 @@ def dilution(events: Events) -> FloatArray:
     )
 
 
-def table(
-    events: Events, k: float | FloatArray, inflation: float, goal: float, s: FloatArray
-) -> Table:
-    """``k`` is one number or one per event, and ``s`` comes from ``dilution(events)``."""
+def tables(
+    events: Events,
+    k: float | FloatArray,
+    inflation: float,
+    goals: Sequence[float],
+    s: FloatArray,
+) -> Iterator[Table]:
+    """One table per burn goal, one at a time. Pc is the slow part, and the goals share it.
+
+    ``k`` is one number or one per event, and ``s`` comes from ``dilution(events)``.
+    """
     used = np.broadcast_to(np.asarray(k, dtype=float) * inflation, events.hbr.shape)
-    pc, cost, risk = np.zeros(s.shape), np.zeros(s.shape), np.zeros(s.shape)
-    for i, hours in enumerate(events.hours):
-        miss, true = events.estimate[:, i], events.true_cov[:, i]
-        cov = used[:, None, None] ** 2 * true
-        pc[i] = _pc(miss, cov, events.hbr)
-        j = np.flatnonzero(pc[i] > goal)
-        move = burn_size(miss[j], cov[j], events.hbr[j], goal)
-        cost[i, j] = np.abs(move) / (3600.0 * hours)
-        after = miss[j]
-        after[:, 0] += move
-        risk[i, j] = _pc(after, true[j], events.hbr[j])
+    cov = used[:, None, None, None] ** 2 * events.true_cov
+    pc = np.stack([_pc(events.estimate[:, i], cov[:, i], events.hbr) for i in range(len(s))])
     wait = _pc(events.estimate[:, -1], events.true_cov[:, -1], events.hbr)
     # s = log10(sigma / sigma at the largest Pc), so a factor on sigma only shifts it.
-    return Table(pc, cost, risk, s + np.log10(used), wait, events.weight)
+    shifted = s + np.log10(used)
+    for goal in goals:
+        cost, risk = np.zeros(s.shape), np.zeros(s.shape)
+        for i, hours in enumerate(events.hours):
+            j = np.flatnonzero(pc[i] > goal)
+            after = events.estimate[j, i]
+            move = burn_size(after, cov[j, i], events.hbr[j], goal)
+            cost[i, j] = np.abs(move) / (3600.0 * hours)
+            after[:, 0] += move
+            risk[i, j] = _pc(after, events.true_cov[j, i], events.hbr[j])
+        yield Table(pc, cost, risk, shifted, wait, events.weight)
 
 
 def rule_scores(t: Table) -> FloatArray:
