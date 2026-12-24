@@ -58,6 +58,8 @@ def tables(
     ``k`` is one number or one per event, and ``s`` comes from ``dilution(events)``.
     """
     used = np.broadcast_to(np.asarray(k, dtype=float) * inflation, events.hbr.shape)
+    if not np.all(used > 0.0):
+        raise ValueError("k and inflation must be positive")
     events.check_reach(np.max(used))
     cov = used[:, None, None, None] ** 2 * events.true_cov
     pc = np.stack(

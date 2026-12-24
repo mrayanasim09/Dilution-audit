@@ -84,6 +84,9 @@ def test_several_goals_give_the_same_as_one(events: Events, s: np.ndarray) -> No
 
 def test_tables_need_a_wide_enough_region(events: Events, s: np.ndarray) -> None:
     k = np.where(np.arange(8_000) == 7, 1.41, 1.0)
+    for bad, inflation in ((0.0, 1.0), (-1.0, 1.0), (np.nan, 1.0), (1.0, 0.0), (1.0, -1.0)):
+        with pytest.raises(ValueError, match="positive"):
+            next(iter(tables(events, bad, inflation, GOALS, s)))
     with pytest.raises(ValueError, match="reach"):
         next(tables(events, k, 4.0, [1e-5], s))
 

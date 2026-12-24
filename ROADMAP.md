@@ -1,6 +1,6 @@
 # Roadmap and validation gates
 
-Work proceeds in phases. No phase starts until the gates before it pass, and every gate's evidence is public (CI logs, tests, reports). The checkboxes are updated as work lands.
+Work proceeds in phases. No phase starts until the gates before it pass, and every gate's evidence is public (CI logs, tests, reports). One exception, decided on 2026-12-25: the code, checks and pilot of phase 4 are done while G4 and G5 are open. The main run waits for both. The pilot prints interval widths and standard errors only, no results. The checkboxes are updated as work lands.
 
 | Phase | Scope | Gate | Status |
 |---|---|---|---|

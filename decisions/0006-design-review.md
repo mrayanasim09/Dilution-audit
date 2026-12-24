@@ -17,7 +17,7 @@ An internal critical review tried to break the design before registration. Its e
 | **Part of the effect is algebra** | For a small target, the risk left after a burn is P(Gk²/P)^(k²), where P is the largest true Pc for that covariance and G the burn goal. No policy appears in it. It agrees with the exact Pc within 2% for k = 0.5 to 2 in `tests/test_pc_properties.py` |
 | **The feasibility script chose the policy by the true regime at k ≠ 1** | Section 4 specifies the reported one. Corrected in the script and in the 0005 table |
 
-Closest earlier work, to be cited and separated from this study: [Greco et al. 2021](https://conference.sdo.esoc.esa.int/node/17132) (a robust Bayesian agent that advises whether and when to maneuver, with possibly incorrect CDMs) and [Sánchez & Vasile 2023](https://doi.org/10.1016/j.asr.2022.09.023) (burns that are optimal for a whole family of scaled covariances). Neither abstract reports how sequential policies and tuned rules degrade when the covariance is wrong. The search was short, so this is "not found", not "does not exist".
+Closest earlier work, to be cited and separated from this study: [Greco et al. 2021](https://conference.sdo.esoc.esa.int/proceedings/sdc8/paper/117) (a robust Bayesian agent that advises whether and when to maneuver, with possibly incorrect CDMs) and [Sánchez & Vasile 2023](https://doi.org/10.1016/j.asr.2022.09.023) (burns that are optimal for the worst case in a family of covariances and miss distances; corrected on 2026-12-25). Neither abstract reports how sequential policies and tuned rules degrade when the covariance is wrong. The search was short, so this is "not found", not "does not exist".
 
 ## 2. Proposed design
 
