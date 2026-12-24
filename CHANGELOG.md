@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `Rule`, `evaluate`, `Policy` and `Outcome`: static rules with exact burn sizes, and an evaluator for any policy that separates the decision from the burn size and allows a second burn.
+- `mdp` and `search`: an MDP trained by backward induction, and the tuning of rules and MDPs under a risk cap.
+- `validation/kuhl_replication.md`: an attempt to replicate the rules of Kuhl et al., Table 4, which does not meet the pass rule (gate G5 stays open).
 - `simulate`, `Events` and `Observed`: weighted close passes from two covariance models, with true and reported values kept apart, and `scale` to make a covariance wrong. The gate in `tests/test_scenario_gate.py` checks the errors and the collision count.
 - `dilution_audit.pc`: 2D Pc in the encounter plane (circle, square, equal-area square), CARA-style covariance remediation, maximum Pc over covariance scale, signed dilution coordinate, Monte Carlo Pc with standard error.
 - G1 fixture from NASA CARA_Analysis_Tools (11 Alfano 2009 cases and the Omitron case) and its build script; G2 agreement tests against pyrmathconjunction and keepout-ca (`[oracle]` extra, separate CI job); G3 Monte Carlo agreement and property tests.

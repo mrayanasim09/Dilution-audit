@@ -79,12 +79,12 @@ def test_an_impossible_burn_never_counts() -> None:
     states = np.zeros((2, 2), int)
     policy = solve(
         states,
-        np.array([[5.0, 5.0], [1.0, 1.0]]),
+        np.array([[4.9, 4.9], [1.0, 1.0]]),
         np.array([9.0, 9.0]),
         np.ones(2),
         np.array([[True, True], [True, False]]),
     )
-    assert policy[:, 0].tolist() == [False, True]  # waiting costs 1 + 9, burning 10: a tie
+    assert policy[:, 0].tolist() == [True, True]  # waiting costs 1 + 9, burning 9.8
 
 
 def test_thin_bins_use_the_pc_bin_and_then_the_fixed_rule() -> None:

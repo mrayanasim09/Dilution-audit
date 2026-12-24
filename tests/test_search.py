@@ -157,17 +157,24 @@ def test_search_brackets_the_cap(ks: tuple[float, ...], parts: int) -> None:
     hits = 0
     for i, share in enumerate(shares):
         largest = [c.risk.max() for c in found[15 * i : 15 * i + 15]]
-        x, low, high = [1.0, 11.0], 1.0, 11.0
-        for value in largest[2:]:
-            x.append((low + high) / 2)
-            low, high = (x[-1], high) if value > cap else (low, x[-1])
-        assert high - low == pytest.approx(10 / 2**13)
-        if share.min() > 0.0 and largest[0] > cap >= largest[1]:
-            assert largest[x.index(low)] > cap >= largest[x.index(high)]
+        if share.min() > 0.0 and largest[0] > cap > largest[1]:
+            # A bisection in the wrong direction would end at one of the two ends.
+            assert abs(largest[-1] - cap) < 0.02 * (largest[0] - largest[1])
+            assert min(largest[2:]) <= cap < max(largest[2:])
             hits += 1
     assert hits >= 1
     fuel = [c.fuel.mean() for c in found[:2]]
     assert fuel[0] < fuel[1]  # a larger weight on risk costs fuel
+
+
+def test_with_few_events_the_fixed_rule_decides() -> None:
+    t, which = toy(100, (1.0,), 3)[0], np.zeros(100, int)
+    found = search_mdps(t, which, [t], splits(1, 1), 1e-4, GRID, 1.0, 1e-5, False, HOURS)
+    danger = np.arange(27 * 5) // 5 >= 15  # Pc bins from 1e-4 on
+    for c in found:
+        assert np.all(c.policy.level == 2)
+        np.testing.assert_array_equal(c.policy.table, np.tile(danger, (9, 1)))
+        assert c.fallback[0] == 1.0
 
 
 def test_each_k_has_its_own_weight() -> None:

@@ -2,7 +2,7 @@
 
 **Stress-test satellite collision-avoidance decision policies against a wrong tracking covariance.**
 
-> Status: pre-alpha (Pc code and the simulator of close passes; gates G1–G3 and the simulator gate pass). No results yet. The study design in [`prereg/HYPOTHESES.md`](prereg/HYPOTHESES.md) was [registered on OSF](https://osf.io/dj3g4) on 2026-12-24, before the full experiment. The binding version is tagged `prereg-v1`. Progress against the validation gates is tracked in [`ROADMAP.md`](ROADMAP.md).
+> Status: pre-alpha (Pc code, simulator and policies; gates G1–G3 and the simulator gate pass, and [G5 is not met yet](validation/kuhl_replication.md)). No results yet. The study design in [`prereg/HYPOTHESES.md`](prereg/HYPOTHESES.md) was [registered on OSF](https://osf.io/dj3g4) on 2026-12-24, before the full experiment. The binding version is tagged `prereg-v1`. Progress against the validation gates is tracked in [`ROADMAP.md`](ROADMAP.md).
 
 ## The question
 
@@ -28,7 +28,7 @@ This project asks:
 - splits the added risk into a **decision error** and a **burn-size error**,
 - breaks results down by a signed dilution coordinate.
 
-The simulator exists. The policies and `audit()` come later.
+The simulator, the static rules, the MDP and the evaluator exist. `audit()` comes later.
 
 ## Try the simulator
 
@@ -54,6 +54,39 @@ print(events.mean(risk))  # collision risk if nobody ever burns
 - **No looking ahead:** at time `t` a policy may only use `seen.until(t)`. Later updates are close to the truth.
 - **`reach`:** if your policy inflates sigma more than 4 times, or `k` is above 1, raise `reach` (see `help(simulate)`).
 
+## Test a policy
+
+```python
+import numpy as np
+
+from dilution_audit import Rule, evaluate, simulate
+from dilution_audit.policy import burn_size
+
+events = simulate("G-A", n=10_000, seed=1)
+rule = Rule(cutoff=24, threshold=1e-4)  # burn from 24 h on if Pc is at least 1e-4
+for k in (1.0, 0.5):
+    out = evaluate(rule, events, k)  # the rule sees sigma wrong by the factor k
+    print(k, events.mean(out.fuel), events.mean(out.risk))
+
+
+class CloseMiss:
+    """Your own policy: burn in the last day if the miss is below 500 m."""
+
+    def burn(self, seen):
+        return (seen.hours[-1] <= 24) & (np.linalg.norm(seen.miss[:, -1], axis=1) < 0.5)
+
+    def size(self, seen):
+        return burn_size(seen.miss[:, -1], seen.cov[:, -1], seen.hbr, goal=1e-5)
+
+
+out = evaluate(CloseMiss(), events, k=0.5)
+print(events.mean(out.fuel), events.mean(out.risk))
+```
+
+- **Your policy** needs two methods, `burn` and `size`. `seen` holds only the updates up to now, so it cannot look ahead.
+- **Which error adds risk?** `evaluate(rule, events, k=0.5, size_k=1.0)` decides with the wrong covariance and sizes the burn with the true one.
+- **Fuel** is the move divided by the time left, so compare it, but do not read it as a real delta-v.
+
 Planned, not final:
 
 ```python
@@ -69,7 +102,7 @@ Results are not produced until every validation gate passes. The gates are:
 - Monte Carlo vs analytic Pc agreeing within 3 standard errors,
 - simulated errors having exactly the covariance they claim, and counted collisions agreeing with the exact Pc,
 - a hand-traced toy MDP,
-- replicating a published baseline,
+- replicating a published baseline ([tried, not met yet](validation/kuhl_replication.md)),
 - one-command regeneration of every figure.
 
 See [`ROADMAP.md`](ROADMAP.md).
