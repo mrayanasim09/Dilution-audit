@@ -27,7 +27,7 @@ The bootstrap 95% interval of the median shrink is 0.58 to 0.64 (events resample
 Both were made before any policy was run on the new values.
 
 - **G-B observations.** With the proposed G-B, observations in a random direction of the plane cannot reach the Kelvins shrink: real covariances are about 50 times longer than wide, so such an observation never improves the short axis. Observations are now expressed in units of the starting covariance.
-- **Size bands** of the secondary analysis moved to < 1 km, 1 to 10 km and > 10 km (14%, 53% and 33% of the Kelvins sample), because almost no events are below the old 300 m limit.
+- **Size bands** of the secondary analysis moved to < 1 km, 1 to 10 km and > 10 km (14%, 53% and 33% of the Kelvins sample), because almost no events are below the old 300 m limit. The final design has no size bands ([decision 0006](../decisions/0006-design-review.md)).
 
 ## Direction of the long axis
 

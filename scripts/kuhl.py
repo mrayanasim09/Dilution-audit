@@ -1,6 +1,7 @@
 """Attempt to reproduce the rule-based rows of Table 4 of Kuhl et al. (arXiv:2501.02667).
 
-Every input is published or fitted to their Table 3 only. Units: km, s, km/s; costs are printed in
+Inputs are published, fitted to their Table 3, or (the burn step and how costs are averaged)
+guessed from Table 4. Units: km, s, km/s; costs are printed in
 m/s, as in the paper. See validation/kuhl_replication.md. Takes about 20 seconds.
 """
 

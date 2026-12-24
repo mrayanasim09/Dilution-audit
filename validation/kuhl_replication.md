@@ -8,7 +8,7 @@ Kuhl et al. ([arXiv:2501.02667](https://arxiv.org/abs/2501.02667)) compare nine 
 
 It was written down before the first run:
 
-1. Inputs that the paper does not give may be chosen with Table 3 only (the distribution of Pc at closest approach), and each share must match within 0.05.
+1. Inputs that the paper does not give may be chosen with Table 3 only (the distribution of Pc at closest approach), never with Table 4, and each share must match within 0.05.
 2. The success rate of all nine rules must be within 0.01 of Table 4.
 3. The cost of each rule relative to the 72 h rule must be within 10%, for safe and for unsafe encounters.
 4. The order of the nine rules must be the same in all three columns.
@@ -17,7 +17,7 @@ It was written down before the first run:
 
 | Rule | Result |
 |---|---|
-| 1. Table 3 within 0.05 | met: largest error 0.011 |
+| 1. Inputs from Table 3 only, each share within 0.05 | **broken for two inputs** (the burn step and how costs are averaged were guessed from Table 4); the shares are met: largest error 0.011 |
 | 2. Success within 0.01 | **not met**: 0.004 for the cutoffs from 16 h to 72 h, but 0.032 at 8 h |
 | 3. Cost ratios within 10% | **not met**: up to 11% off (safe) and 17% (unsafe) |
 | 4. Same order | met |
@@ -34,7 +34,7 @@ It was written down before the first run:
 | 64 | 0.999 | 1.000 | 0.01134 | 0.01016 | 0.01244 | 0.01051 |
 | 72 | 1.000 | 1.000 | 0.01109 | 0.01010 | 0.01173 | 0.01027 |
 
-"Success" is the share of unsafe encounters in which the rule burned. An encounter is unsafe if Pc is at least 1e-5 at closest approach.
+"Success" is the share of unsafe encounters in which the rule burned. As in the paper, an encounter is unsafe if Pc is at least 1e-5 at closest approach and was above 1e-5 at some earlier update. A rule with a 72 h cutoff burns at the first such update, so its success is 1 by definition and tests nothing.
 
 ## What was taken from where
 
