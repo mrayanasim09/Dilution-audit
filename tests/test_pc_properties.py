@@ -261,6 +261,18 @@ def test_max_pc_scale_matches_small_hbr_closed_form() -> None:
     assert pc_max >= pc_circle(m, c, r)
 
 
+@pytest.mark.parametrize(
+    ("gap", "exact"),
+    [(1e-3, 1.0486), (1e-5, 2.0485), (1e-8, 3.5485), (-1e-12, np.inf), (-0.1, np.inf)],
+)
+def test_dilution_just_outside_the_disc(gap: float, exact: float) -> None:
+    # Exact values: the chord across the miss direction integrated in closed form, then maximised.
+    angle, hbr = np.linspace(0, 2 * np.pi, 50), 20.0
+    miss = hbr * (1 + gap) * np.stack([np.cos(angle), np.sin(angle)], -1)
+    s = dilution_coordinate_many(miss, [np.eye(2) * 100.0] * 50, hbr)
+    assert s == pytest.approx(np.full(50, exact), abs=1e-4)
+
+
 def test_dilution_sign() -> None:
     m, r = np.array([300.0, 0.0]), 5.0
     base = _cov(40.0, 25.0, 0.0)

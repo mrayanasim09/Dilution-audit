@@ -227,6 +227,18 @@ def _circle_many(
     miss: FloatArray, vals: FloatArray, hbr: FloatArray
 ) -> tuple[FloatArray, FloatArray]:
     """Pc for n events in principal axes, and E[squared Mahalanobis distance | collision]."""
+    pc, mean = _disc_integral(miss, vals, hbr, split=False)
+    # If both sigmas are tiny next to the radius, the edge of the disc is a step for 64 nodes.
+    tiny = vals[:, 1] < (0.02 * hbr) ** 2
+    if tiny.any():
+        pc[tiny], mean[tiny] = _disc_integral(miss[tiny], vals[tiny], hbr[tiny], split=True)
+    return pc, mean
+
+
+def _disc_integral(
+    miss: FloatArray, vals: FloatArray, hbr: FloatArray, split: bool
+) -> tuple[FloatArray, FloatArray]:
+    """``_circle_many`` with 64 nodes, or with 64 nodes on each side of the step and across it."""
     mu, mw = miss[:, :1], np.abs(miss[:, 1:])
     su, sw = np.sqrt(vals[:, :1]), np.sqrt(vals[:, 1:])
     h = hbr[:, None]
@@ -234,10 +246,17 @@ def _circle_many(
     near = np.clip(mu, -h, h)
     lo = np.arcsin(np.clip((near - 8.5 * su) / h, -1.0, 1.0))
     hi = np.arcsin(np.clip((near + 8.5 * su) / h, -1.0, 1.0))
-    theta = 0.5 * (hi + lo) + 0.5 * (hi - lo) * _NODES
+    cuts = np.hstack([lo, hi])
+    if split:
+        step = np.copysign(np.arccos(np.minimum(mw / h, 1.0)), mu)
+        cuts = np.hstack([lo, np.clip(step + 8.5 * sw / h * [-1.0, 1.0], lo, hi), hi])
+    middle, half = 0.5 * (cuts[:, 1:] + cuts[:, :-1]), 0.5 * np.diff(cuts)
+    shape = len(cuts), half.shape[1] * len(_NODES)
+    theta = (middle[..., None] + half[..., None] * _NODES).reshape(shape)
     chord = h * np.cos(theta)
     z = (h * np.sin(theta) - mu) / su
-    weight = np.exp(-0.5 * z * z) / (su * _SQRT_2PI) * chord * 0.5 * (hi - lo) * _WEIGHTS
+    weight = np.exp(-0.5 * z * z) / (su * _SQRT_2PI) * chord
+    weight *= (half[..., None] * _WEIGHTS).reshape(shape)
     a, b = (-chord - mw) / sw, (chord - mw) / sw
     inside = special.ndtr(b) - special.ndtr(a)
     second = inside - (b * np.exp(-0.5 * b * b) - a * np.exp(-0.5 * a * a)) / _SQRT_2PI
@@ -267,12 +286,7 @@ def pc_circle_many(miss: ArrayLike, cov2d: ArrayLike, hbr: ArrayLike) -> FloatAr
     The relative difference is below 1e-7 for Pc above 1e-11, but can reach 0.3% near 1e-24.
     Uses about 5 kB of memory per event, so pass large sets in chunks.
     """
-    m, vals, h = _to_principal(miss, cov2d, hbr)
-    pc = _circle_many(m, vals, h)[0]
-    # 64 nodes are too few near the edge of the disc if both sigmas are tiny next to its radius.
-    for i in np.flatnonzero(vals[:, 1] < (0.02 * h) ** 2):
-        pc[i] = pc_circle(m[i], np.diag(vals[i]), h[i])
-    return pc
+    return _circle_many(*_to_principal(miss, cov2d, hbr))[0]
 
 
 # ----------------------------------------------------------------------------- max Pc, dilution
@@ -285,8 +299,7 @@ def max_pc_over_scale_many(
 
     d(log Pc)/d(log alpha) = E[q | collision]/2 - 1, where q is the squared Mahalanobis distance
     under alpha * C. So Pc peaks where that mean is 2, and alpha* lies between half the smallest
-    and half the largest q (under C) on the disc. For a miss outside the disc by less than about
-    1e-4 of its radius, alpha* is only approximate.
+    and half the largest q (under C) on the disc.
     """
     m, vals, h = _to_principal(miss, cov2d, hbr)
     dist = np.linalg.norm(m, axis=1)
