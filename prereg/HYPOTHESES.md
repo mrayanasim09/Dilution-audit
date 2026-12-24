@@ -1,6 +1,6 @@
 # Pre-registration: Which Error Adds More Risk When the Covariance Is Wrong, the Decision or the Burn Size?
 
-**Status: DRAFT, not yet registered.** It becomes binding when it is tagged `prereg-v1` and posted on OSF, before the full experiment. Runs already seen are listed in §12, and their seeds are not reused. The reasons for each choice are in [decision 0006](../decisions/0006-design-review.md). Changes after registration go in the deviations log at the end, each with a reason. Values that can only be known after registration (the MDP grid, N and the cap) are added as a dated update on OSF and tagged `prereg-v1.1`, before any evaluation seed is run.
+**Status: FINAL, 2026-12-24.** This is the version for registration on OSF. It is binding from the date of that registration, which comes before the full experiment. The registered version is tagged `prereg-v1`. Runs already seen are listed in §12, and their seeds are not reused. The reasons for each choice are in [decision 0006](../decisions/0006-design-review.md). Changes after registration go in the deviations log at the end, each with a reason. Values that can only be known after registration (the MDP grid, N and the cap) are added as a dated update on OSF and tagged `prereg-v1.1`, before any evaluation seed is run.
 
 ## 1. Research question
 
@@ -127,7 +127,7 @@ Everything below is descriptive, in G-A only, with unadjusted 95% intervals:
 
   | Quantity | Value | Basis |
   |---|---|---|
-  | Starting covariance at TCA | Same distribution as G-A | Isolates the update mechanism |
+  | Starting covariance (first CDM, 72 h) | Same distribution as G-A | Isolates the update mechanism |
   | Observations | Poisson, mean one per 16 h; each measures one random direction, in units of the starting covariance | Same mean rate as G-A. The orbital motion that stretches the covariance stretches the measurement errors too |
   | Measurement variance | 0.02, in the same units | Matches the Kelvins median shrink |
   | Process noise | Half the starting covariance, decaying as (time to TCA)³ | Position variance from white acceleration noise grows as time³; the half is a design choice |

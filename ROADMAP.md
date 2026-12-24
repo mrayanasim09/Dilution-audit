@@ -4,7 +4,7 @@ Work proceeds in phases. No phase starts until the gates before it pass, and eve
 
 | Phase | Scope | Gate | Status |
 |---|---|---|---|
-| 0 | Repo, CI, pre-registration draft | CI green; input check against ESA Kelvins data; pre-registration timestamped on OSF | 🟡 OSF registration pending |
+| 0 | Repo, CI, pre-registration | CI green; input check against ESA Kelvins data; pre-registration timestamped on OSF | 🟡 OSF registration pending |
 | 1 | 2D Pc, maximum Pc, dilution coordinate, Monte Carlo Pc | **G1** NASA CARA test cases · **G2** agreement with independent implementations · **G3** MC vs analytic within 3 SE | ✅ |
 | 2 | Mechanistic scenario generator (observed vs true), miscalibration transforms | Estimate errors have the covariance they claim at every CDM; counted collisions agree with the exact Pc within 3 SE where Pc ≥ 1e-2 | ⬜ |
 | 3 | Baseline family, backward-induction MDP, dilution ablation | **G4** hand-traced toy MDP + closed-form anchor · **G5** Kuhl et al. baseline replication | ⬜ |

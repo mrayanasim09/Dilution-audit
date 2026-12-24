@@ -121,7 +121,7 @@ The numbers in 16 are printed by `scripts/plan_numbers.py`.
 
 An audit on the same day led to these changes:
 
-19. **Events are drawn from a wider region, with weights.** Only events with a Pc of at least 1e-7 at 72 h were simulated. Policies that inflate sigma also burn for events below that floor, and change 7 had widened the inflation. With sigma × 4, 11 to 68% of the burns of the rules tested were missing, so cautious policies would have looked cheaper than they are. At most 0.3% are missing now, and at most 0.6% for a policy that burns at every chance with sigma × 0.5 to 4. This change is still to be confirmed before the tag `prereg-v1`.
+19. **Events are drawn from a wider region, with weights.** Only events with a Pc of at least 1e-7 at 72 h were simulated. Policies that inflate sigma also burn for events below that floor, and change 7 had widened the inflation. With sigma × 4, 11 to 68% of the burns of the rules tested were missing, so cautious policies would have looked cheaper than they are. At most 0.3% are missing now, and at most 0.6% for a policy that burns at every chance with sigma × 0.5 to 4. Included in the plan that was made final on 2026-12-24, in the form of 23.
 20. **The k = 1 MDP of the main measurement** is trained on events with k = 1 only, with its own search written out.
 21. **The 5.6 m run** computes the cap and tunes every policy again.
 22. **The regime breakdown** is also given with the regime fixed at k = 1.
