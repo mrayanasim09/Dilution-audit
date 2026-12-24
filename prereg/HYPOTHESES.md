@@ -185,4 +185,4 @@ G1 NASA CARA 2D Pc test cases · G2 agreement with independent Pc implementation
 
 ## Deviations log
 
-_None yet._
+- **2026-12-24, file attached on OSF.** The registration [osf.io/dj3g4](https://osf.io/dj3g4) was submitted at 13:25 UTC. The copy of this file attached to it is the earlier commit 47cecdd by mistake. The binding version is commit 62e56c1, tagged `prereg-v1` and pushed at 13:17 UTC, before the submission. It adds rules for failed tuning, validity in both generators, repeated runs, shares in percent and the grid check at k = 1, and a fuller list of earlier MDP runs. Most of these are also in the answers of the OSF form. OSF does not allow attached files to be replaced, so the correct version is linked in an update of the registration. No run of the study had been made.
