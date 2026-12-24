@@ -31,17 +31,11 @@ This project asks:
 Planned interface (not final):
 
 ```python
-from dilution_audit import Policy, audit
+from dilution_audit import audit, simulate
 
-
-class MyPolicy(Policy):
-    def decide(self, obs): ...
-
-
-report = audit(
-    MyPolicy(), scenarios="synthetic:v1", miscalibration=["scale:0.5..2.0"], seeds=range(5)
-)
-report.error_split("scale")
+events = simulate("G-A", n=100_000, seed=1)
+seen = events.observed(k=0.5)  # what a policy sees when the reported sigma is half the true one
+report = audit(my_policy, events)
 ```
 
 ## How correctness is checked
@@ -60,9 +54,15 @@ See [`ROADMAP.md`](ROADMAP.md).
 ## Development
 
 ```bash
-python -m pip install -e ".[dev]"
+python -m pip install -e ".[test]"
 pytest -m "not slow"      # fast tests (what CI runs)
-ruff check . && mypy      # lint and type-check
+```
+
+Lint and type checks run on Python 3.11. On newer versions `[dev]` can make pip install a numpy pre-release.
+
+```bash
+python -m pip install -e ".[dev]"
+ruff check . && ruff format --check . && mypy
 ```
 
 `sandbox/` holds early two-body propagation exercises. It is not part of the package.

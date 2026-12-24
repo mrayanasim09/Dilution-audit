@@ -24,6 +24,8 @@ All notable changes to this project are documented here. The format follows
 - Pre-registration draft (`prereg/HYPOTHESES.md`), roadmap with validation gates, decision records.
 
 ### Fixed
+- `encounter_plane` and `pc2d` raise `ValueError` if either covariance has a clearly negative eigenvalue. Before, only the sum was checked, so one covariance with the wrong sign could lower Pc without a warning.
+- `pc_circle_many` is accurate when both sigmas are below 2% of the hard-body radius. Before, Pc could be off by more than 20% for a miss near the edge of the disc.
 - Study plan: events are drawn from a wider region with weights, because policies that inflate sigma also burn for events below the 1e-7 floor (decision 0006, change 19). `scripts/plan_numbers.py` prints the shares, now with the exact boundary of the region and for a policy that burns at every chance.
 - Study plan: one ellipse as the event region, half of the events drawn in the floor, an own event set for k > 1, a stress run for H1 and a stricter check of the simulator (decision 0006, changes 23 to 31). `scripts/early_split.py` reproduces an early look at the main measurement. `scripts/check_kelvins.py` counts the passes below the floor.
 - `pc_monte_carlo` clips eigenvalues as Pc does. Before, it raised `LinAlgError` on covariances that Pc accepts.

@@ -51,12 +51,16 @@ def encounter_plane(
 
     Returns the miss vector ``(x, z)`` and the 2x2 combined position covariance in
     the plane. ``cov1`` and ``cov2`` may be 3x3 or 6x6 (only the position block is used).
-    Raises ``ValueError`` for zero relative velocity, where the plane is undefined.
+    Raises ``ValueError`` for zero relative velocity, where the plane is undefined, and if either
+    covariance has a clearly negative eigenvalue.
     """
     r = np.asarray(r1, dtype=float) - np.asarray(r2, dtype=float)
     v = np.asarray(v1, dtype=float) - np.asarray(v2, dtype=float)
-    c = np.asarray(cov1, dtype=float)[:3, :3] + np.asarray(cov2, dtype=float)[:3, :3]
+    covs = [np.asarray(cov, dtype=float)[:3, :3] for cov in (cov1, cov2)]
+    c = covs[0] + covs[1]
     _check_symmetric(c)
+    for cov in covs:  # the sum can hide one covariance with the wrong sign
+        _check_not_negative(np.linalg.eigvalsh(cov))
 
     speed = np.linalg.norm(v)
     if speed == 0.0:
@@ -86,6 +90,16 @@ def _check_symmetric(cov: FloatArray) -> None:
         raise ValueError("covariance must be symmetric")
 
 
+def _check_not_negative(vals: FloatArray) -> None:
+    """Clipping is for rounding errors only: a clearly negative eigenvalue is a wrong matrix.
+
+    ``vals`` are in ascending order.
+    """
+    # shortcut: 1e-6 is a judgement. NASA's non-PD case is at 1e-9; raise it if real CDMs exceed it.
+    if np.any(vals[..., 0] < -1e-6 * vals[..., -1]):
+        raise ValueError("covariance must be positive definite")
+
+
 def _check_inputs(miss: ArrayLike, cov2d: ArrayLike, hbr: ArrayLike) -> None:
     """A NaN Pc would compare as below any threshold, so bad inputs must raise."""
     m, c, h = (np.asarray(a, dtype=float) for a in (miss, cov2d, hbr))
@@ -95,14 +109,9 @@ def _check_inputs(miss: ArrayLike, cov2d: ArrayLike, hbr: ArrayLike) -> None:
 
 
 def _principal_axes(cov2d: ArrayLike, floor: ArrayLike) -> tuple[FloatArray, FloatArray]:
-    """Eigenvalues (thin axis first) raised to ``floor``, and the axes as columns.
-
-    Clipping is for rounding errors only: a clearly negative eigenvalue is a wrong matrix.
-    """
+    """Eigenvalues (thin axis first) raised to ``floor``, and the axes as columns."""
     vals, axes = np.linalg.eigh(np.asarray(cov2d, dtype=float))
-    # shortcut: 1e-6 is a judgement. NASA's non-PD case is at 1e-9; raise it if real CDMs exceed it.
-    if np.any(vals[..., 0] < -1e-6 * vals[..., 1]):
-        raise ValueError("cov2d must be positive definite")
+    _check_not_negative(vals)
     vals = np.maximum(vals, np.asarray(floor, dtype=float)[..., None])
     if not np.all(vals > 0.0):
         raise ValueError("cov2d must be positive definite")
@@ -258,7 +267,12 @@ def pc_circle_many(miss: ArrayLike, cov2d: ArrayLike, hbr: ArrayLike) -> FloatAr
     The relative difference is below 1e-7 for Pc above 1e-11, but can reach 0.3% near 1e-24.
     Uses about 5 kB of memory per event, so pass large sets in chunks.
     """
-    return _circle_many(*_to_principal(miss, cov2d, hbr))[0]
+    m, vals, h = _to_principal(miss, cov2d, hbr)
+    pc = _circle_many(m, vals, h)[0]
+    # 64 nodes are too few near the edge of the disc if both sigmas are tiny next to its radius.
+    for i in np.flatnonzero(vals[:, 1] < (0.02 * h) ** 2):
+        pc[i] = pc_circle(m[i], np.diag(vals[i]), h[i])
+    return pc
 
 
 # ----------------------------------------------------------------------------- max Pc, dilution
@@ -271,7 +285,8 @@ def max_pc_over_scale_many(
 
     d(log Pc)/d(log alpha) = E[q | collision]/2 - 1, where q is the squared Mahalanobis distance
     under alpha * C. So Pc peaks where that mean is 2, and alpha* lies between half the smallest
-    and half the largest q (under C) on the disc.
+    and half the largest q (under C) on the disc. For a miss outside the disc by less than about
+    1e-4 of its radius, alpha* is only approximate.
     """
     m, vals, h = _to_principal(miss, cov2d, hbr)
     dist = np.linalg.norm(m, axis=1)

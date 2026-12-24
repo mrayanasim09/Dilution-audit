@@ -8,6 +8,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from scipy.special import ndtr
+from scipy.stats import ncx2
 
 from dilution_audit.pc import (
     dilution_coordinate,
@@ -203,6 +204,15 @@ def test_half_filled_3d_covariance_raises() -> None:
         pc2d(r, [0, 7500, 0], cov, r + 10.0, [0, 0, 7500], np.eye(3), 20.0)
 
 
+@pytest.mark.parametrize("wrong", [0, 1])
+def test_one_wrong_sign_covariance_raises(wrong: int) -> None:
+    # The sum of the two is still positive definite.
+    covs = [np.eye(3) * 400.0, np.eye(3) * 400.0]
+    covs[wrong] = -0.75 * covs[wrong]
+    with pytest.raises(ValueError, match="positive definite"):
+        pc2d([60.0, 0, 0], [0, 7500, 0], covs[0], [0, 0, 0], [0, 0, 7500], covs[1], 20.0)
+
+
 def test_dilution_needs_a_positive_hard_body_radius() -> None:
     with pytest.raises(ValueError, match="hard-body radius"):
         dilution_coordinate([5.0, 3.0], np.eye(2), 0.0)
@@ -280,6 +290,24 @@ def test_many_events_match_one_at_a_time() -> None:
     cov, hbr = np.concatenate([cov, [np.diag([1e-6, 100.0])]]), np.append(hbr, 20.0)
     one = [pc_2d_plane(m, c, h) for m, c, h in zip(miss, cov, hbr, strict=True)]
     assert pc_circle_many(miss, cov, hbr) == pytest.approx(one, rel=1e-9)
+
+
+def test_many_events_with_tiny_covariances_match_the_exact_pc() -> None:
+    # Round covariance, so the squared miss is noncentral chi-squared. Misses near the disc's edge.
+    rng, n, hbr = np.random.default_rng(4), 300, 20.0
+    sigma = hbr * 10 ** rng.uniform(-3.5, -1, n)
+    dist, angle = hbr + sigma * rng.uniform(-6, 5, n), rng.uniform(0, 2 * np.pi, n)
+    miss = np.stack([dist * np.cos(angle), dist * np.sin(angle)], -1)
+    exact = ncx2.cdf((hbr / sigma) ** 2, 2, (dist / sigma) ** 2)
+    many = pc_circle_many(miss, np.eye(2) * sigma[:, None, None] ** 2, hbr)
+    assert many == pytest.approx(exact, rel=1e-7)
+
+
+def test_far_miss_has_the_same_pc_on_both_sides() -> None:
+    miss, cov = [[0.0, 9000.0], [0.0, -9000.0]], np.diag([100.0**2, 1000.0**2])
+    one = pc_circle(miss[0], cov, 10.0)
+    assert 0.0 < one < 1e-20
+    assert pc_circle_many(miss, [cov, cov], 10.0) == pytest.approx([one, one], rel=1e-6, abs=0.0)
 
 
 def test_one_miss_with_many_covariances() -> None:
