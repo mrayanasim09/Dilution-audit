@@ -7,10 +7,17 @@ the direction of a burn. z is the short axis.
 
 from __future__ import annotations
 
+from dataclasses import dataclass, fields
+from typing import Literal
+
 import numpy as np
+from numpy.typing import ArrayLike
 from scipy import special
 
+from dilution_audit.miscal import scale
 from dilution_audit.pc import FloatArray
+
+Generator = Literal["G-A", "G-B"]
 
 HOURS: FloatArray = np.arange(72.0, 0.0, -8.0)
 
@@ -131,3 +138,117 @@ def _first_miss(
     inside = even | (((miss / floor) ** 2).sum(1) <= 1.0)
     w = region.prod(1) / floor.prod(1)
     return miss, np.where(inside, 1.0 / (0.5 + 0.5 / w), 2.0 * w)
+
+
+@dataclass(frozen=True, eq=False)
+class Observed:
+    """What a policy may see: read-only copies, without any true value.
+
+    At time ``t`` a policy may only use ``until(t)``. The later updates are close to the truth, so
+    reading them early is cheating.
+    """
+
+    hours: FloatArray  #: (m,), hours before closest approach, descending
+    hbr: FloatArray  #: (n,), hard-body radius
+    miss: FloatArray  #: (n, m, 2), estimated miss
+    cov: FloatArray  #: (n, m, 2, 2), reported covariance
+
+    def __post_init__(self) -> None:
+        for field in fields(self):
+            copy = np.array(getattr(self, field.name))
+            copy.flags.writeable = False
+            object.__setattr__(self, field.name, copy)
+
+    def until(self, hours: float) -> Observed:
+        """Only the updates up to ``hours`` before closest approach."""
+        known = self.hours >= hours
+        if not known.any():
+            raise ValueError(f"there is no update yet at {hours} h before closest approach")
+        return Observed(self.hours[known], self.hbr, self.miss[:, known], self.cov[:, known])
+
+
+@dataclass(frozen=True, eq=False)
+class Events:
+    """The truth about n simulated close passes. Give a policy only ``observed(k)``."""
+
+    hours: FloatArray  #: (9,), hours before closest approach, descending
+    hbr: FloatArray  #: (n,), hard-body radius
+    weight: FloatArray  #: (n,), use it through ``mean``
+    estimate: FloatArray  #: (n, 9, 2), estimated miss at every update
+    true_cov: FloatArray  #: (n, 9, 2, 2), covariance of the error of the estimate
+    true_miss: FloatArray  #: (n, 2)
+
+    def observed(self, k: float | tuple[float, float] = 1.0) -> Observed:
+        """What a policy sees when the reported sigma is ``k`` times the true one."""
+        return Observed(self.hours, self.hbr, self.estimate, scale(self.true_cov, k))
+
+    def mean(self, x: ArrayLike) -> float:
+        """Mean of one value per event, per conjunction whose Pc at 72 h is at least 1e-7.
+
+        This is ``sum(weight * x) / n``. ``np.mean`` and ``np.average`` give wrong answers here.
+        """
+        values = np.asarray(x, dtype=float)
+        if values.shape != self.weight.shape or not np.isfinite(values).all():
+            raise ValueError("x must hold one finite value per event")
+        return float((self.weight * values).mean())
+
+
+def simulate(
+    generator: Generator,
+    n: int,
+    seed: int,
+    reach: float = 4.0,
+    radius: tuple[float, float] = (0.005, 0.010),
+) -> Events:
+    """Simulate ``n`` close passes, followed from 72 h to 8 h before closest approach.
+
+    ``generator`` is the model of how tracking updates shrink the covariance: ``"G-A"`` by random
+    factors, ``"G-B"`` by Kalman updates with process noise. ``radius`` is the range of the radius
+    of each of the two objects.
+
+    ``reach`` must be at least the largest factor by which a policy inflates sigma, times the
+    largest ``k`` if that is above 1. Otherwise some of its burns are for passes that were never
+    simulated, and it looks cheaper than it is. For a policy that doubles sigma, run at k = 1.5,
+    use 3 or more. This assumes that policies do not burn below a Pc of about 1e-5.
+
+    The same seed gives the same events only with the same NumPy version. An event takes about
+    450 bytes; for very many events, call this several times with different seeds.
+    """
+    if generator not in ("G-A", "G-B"):
+        raise ValueError(f"unknown generator {generator!r}")
+    if n < 1:
+        raise ValueError("n must be at least 1")
+    if not 1.0 <= reach < np.inf:
+        raise ValueError("reach must be finite and at least 1")
+    low, high = radius
+    if not 0.0 < low <= high < np.inf:
+        raise ValueError("radius must be a range (low, high) with 0 < low <= high")
+
+    rng = np.random.default_rng(seed)
+    hbr, primary, secondary = np.zeros(n), np.zeros((n, 2, 2)), np.zeros((n, 2, 2))
+    todo = np.arange(n)
+    for _ in range(100):
+        hbr[todo] = rng.uniform(low, high, len(todo)) + rng.uniform(low, high, len(todo))
+        primary[todo], secondary[todo] = _start(rng, len(todo))
+        variance = np.diagonal(primary + secondary, axis1=1, axis2=2)
+        todo = np.flatnonzero(_half_axes(variance, hbr, 1.0, _FLOOR)[:, 0] == 0.0)
+        if not len(todo):
+            break
+    else:
+        raise ValueError("radius is too small: some passes can never reach a Pc of 1e-7")
+
+    path = _path_a if generator == "G-A" else _path_b
+    cov = path(rng, primary, secondary)
+    miss, weight = _first_miss(rng, variance, hbr, reach)
+    estimate = np.empty((n, len(HOURS), 2))
+    estimate[:, 0] = miss
+    # Each error is the next one plus an independent step, so the steps add up to the covariances.
+    for i in range(1, len(HOURS)):
+        estimate[:, i] = estimate[:, i - 1] + _draw(rng, cov[:, i - 1] - cov[:, i])
+    true_miss = estimate[:, -1] + _draw(rng, cov[:, -1])
+    return Events(HOURS.copy(), hbr, weight, estimate, cov, true_miss)
+
+
+def _draw(rng: np.random.Generator, cov: FloatArray) -> FloatArray:
+    step: FloatArray = np.einsum("nij,nj->ni", _root(cov), rng.standard_normal((len(cov), 2)))
+    return step

@@ -1,11 +1,13 @@
 """The simulator: covariance paths, the region of first misses, and the public classes."""
 
 from collections.abc import Callable
+from dataclasses import fields
 
 import numpy as np
 import pytest
 from scipy.stats import spearmanr
 
+from dilution_audit import Events, Observed, simulate
 from dilution_audit.scenario import (
     _first_miss,
     _half_axes,
@@ -131,3 +133,126 @@ def test_weights_give_the_right_area_outside() -> None:
     # Uniform in the region: the weighted mean of (x / half-axis)^2 is 1/4 on both axes.
     spread = weight[:, None] * (miss / region) ** 2 / weight.mean()
     assert np.all(abs(spread.mean(0) - 0.25) <= 5 * spread.std(0) / np.sqrt(n))
+
+
+# ---------------------------------------------------------------- simulate, Events, Observed
+
+
+@pytest.fixture(scope="module")
+def events() -> Events:
+    return simulate("G-B", n=500, seed=3)
+
+
+@pytest.mark.parametrize("generator", ["G-A", "G-B"])
+def test_shapes_and_repeatability(generator: str) -> None:
+    n = 1_000
+    one, two = simulate(generator, n, seed=3), simulate(generator, n, seed=3)
+    shapes = {
+        "hours": (9,),
+        "hbr": (n,),
+        "weight": (n,),
+        "estimate": (n, 9, 2),
+        "true_cov": (n, 9, 2, 2),
+        "true_miss": (n, 2),
+    }
+    assert {f.name for f in fields(one)} == set(shapes)
+    for name, shape in shapes.items():
+        assert getattr(one, name).shape == shape
+        assert np.isfinite(getattr(one, name)).all()
+        np.testing.assert_array_equal(getattr(one, name), getattr(two, name))
+    assert simulate(generator, 1, seed=3).true_miss.shape == (1, 2)
+
+
+def test_neighbouring_seeds_share_no_event() -> None:
+    one, two = simulate("G-A", 1_000, seed=1), simulate("G-A", 1_000, seed=2)
+    assert not np.isin(one.hbr, two.hbr).any()
+
+
+def test_the_arguments_are_used() -> None:
+    a, b = simulate("G-A", 20_000, seed=1), simulate("G-B", 20_000, seed=1)
+    assert np.all(a.true_cov[..., 0, 1] == 0.0)
+    assert np.all(b.true_cov[:, 0, 0, 1] == 0.0)
+    assert np.any(b.true_cov[:, 1:, 0, 1] != 0.0)
+    assert simulate("G-A", 20_000, seed=1, reach=8).weight.mean() > a.weight.mean()
+    assert simulate("G-A", 20_000, seed=1, reach=1).weight.mean() == pytest.approx(1.0, abs=1e-9)
+    assert 0.010 <= a.hbr.min() < 0.011
+    assert 0.019 < a.hbr.max() <= 0.020
+
+
+def test_observed_has_no_true_value(events: Events) -> None:
+    assert {f.name for f in fields(Observed)} == {"hours", "hbr", "miss", "cov"}
+    for k in (0.5, 1.0, (2.0, 1.0)):
+        seen = events.observed(k)
+        np.testing.assert_array_equal(seen.miss, events.estimate)
+        np.testing.assert_array_equal(seen.hbr, events.hbr)
+        np.testing.assert_array_equal(seen.hours, events.hours)
+    np.testing.assert_allclose(events.observed(0.5).cov, 0.25 * events.true_cov, rtol=1e-15)
+    np.testing.assert_allclose(
+        events.observed((2.0, 1.0)).cov[..., 0, 0], 4.0 * events.true_cov[..., 0, 0], rtol=1e-15
+    )
+
+
+def test_until(events: Events) -> None:
+    seen = events.observed()
+    now = seen.until(24)
+    np.testing.assert_array_equal(now.hours, [72, 64, 56, 48, 40, 32, 24])
+    np.testing.assert_array_equal(now.miss, events.estimate[:, :7])
+    np.testing.assert_array_equal(now.cov, events.true_cov[:, :7])
+    np.testing.assert_array_equal(seen.until(20).hours, now.hours)
+    assert len(seen.until(8).hours) == 9
+    assert now.miss.base is None  # a view would still hold the later updates
+    for hours in (80.0, np.nan):
+        with pytest.raises(ValueError, match="no update"):
+            seen.until(hours)
+
+
+def test_observed_is_read_only(events: Events) -> None:
+    seen = events.observed()
+    for view in (seen, seen.until(24)):
+        for name in ("hours", "hbr", "miss", "cov"):
+            with pytest.raises(ValueError, match="read-only"):
+                getattr(view, name)[0] = 0.0
+            for f in fields(events):
+                assert not np.shares_memory(getattr(view, name), getattr(events, f.name))
+
+
+def test_mean() -> None:
+    two = Events(
+        hours=np.array([72.0]),
+        hbr=np.ones(2),
+        weight=np.array([1.0, 3.0]),
+        estimate=np.zeros((2, 1, 2)),
+        true_cov=np.tile(np.eye(2), (2, 1, 1, 1)),
+        true_miss=np.zeros((2, 2)),
+    )
+    assert two.mean([2.0, 4.0]) == 7.0
+    assert two.mean(np.array([False, True])) == 1.5
+    for bad in ([1.0, 2.0, 3.0], np.ones((2, 2)), 1.0, [1.0, np.nan]):
+        with pytest.raises(ValueError, match="one finite value per event"):
+            two.mean(bad)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"generator": "G-C"},
+        {"n": 0},
+        {"reach": 0.5},
+        {"reach": np.nan},
+        {"reach": np.inf},
+        {"radius": (0.010, 0.005)},
+        {"radius": (0.0, 0.010)},
+        {"radius": (0.005, np.nan)},
+        {"radius": (1e-9, 1e-9)},  # too small for any covariance to reach the floor
+    ],
+)
+def test_bad_arguments_raise(bad: dict) -> None:
+    with pytest.raises(ValueError, match=next(iter(bad))):
+        simulate(**({"generator": "G-A", "n": 10, "seed": 1} | bad))
+
+
+def test_fixed_radius_draws_unreachable_starts_again() -> None:
+    small = simulate("G-A", 10_000, seed=1, radius=(0.0028, 0.0028))
+    np.testing.assert_allclose(small.hbr, 0.0056)
+    variance = np.diagonal(small.true_cov[:, 0], axis1=1, axis2=2)
+    assert np.all(_half_axes(variance, small.hbr, 1.0, 1e-7) > 0.0)
