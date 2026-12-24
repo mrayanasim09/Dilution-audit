@@ -35,7 +35,7 @@ Added on 2026-12-24, after the check. The angle between the target's along-track
 
 ## Axis length and ratio together
 
-Added on 2026-12-24, after the check. In Kelvins the long axis and the axis ratio have a rank correlation of −0.64: long covariances are thinner. The generator now draws them from a normal copula with correlation −0.66, which gives that rank correlation. No policy has been run with this draw.
+Added on 2026-12-24, after the check. In Kelvins the long axis and the axis ratio have a rank correlation of −0.64: long covariances are thinner. The generator now draws them from a normal copula with correlation −0.66, which gives that rank correlation. No policy had been run with this draw when it was added. Since then only the burn counts listed in section 12 of the plan have used it.
 
 | Short axis at 72 h (m) | 5% | 50% | 95% |
 |---|---|---|---|

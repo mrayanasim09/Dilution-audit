@@ -24,7 +24,7 @@ All notable changes to this project are documented here. The format follows
 - Pre-registration draft (`prereg/HYPOTHESES.md`), roadmap with validation gates, decision records.
 
 ### Fixed
-- Study plan: events are drawn from a wider region with weights, because policies that inflate sigma also burn for events below the 1e-7 floor (decision 0006, change 19). `scripts/plan_numbers.py` prints the shares.
+- Study plan: events are drawn from a wider region with weights, because policies that inflate sigma also burn for events below the 1e-7 floor (decision 0006, change 19). `scripts/plan_numbers.py` prints the shares, now with the exact boundary of the region and for a policy that burns at every chance.
 - `pc_monte_carlo` clips eigenvalues as Pc does. Before, it raised `LinAlgError` on covariances that Pc accepts.
 - `pc_circle_many`, `max_pc_over_scale_many` and `dilution_coordinate_many` raise `ValueError` for a miss vector or covariance without an event dimension. A flat miss vector was read as two events.
 - `pc_monte_carlo` raises `ValueError` for fewer than one sample. Before, zero samples divided by zero and a negative number returned a Pc of 0.
