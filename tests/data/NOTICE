@@ -20,7 +20,7 @@ License
   Copyright © 2023-2024 United States Government as represented by the Administrator of the
   National Aeronautics and Space Administration. All Rights Reserved.
 
-Modifications, by Rayyan Asim, December 2026
+Modifications, by Muhammad Rayan Asim, December 2026
   This data is a Modification derived from Original Software provided by NASA.
   2026-12-22  The .xls states and covariances, the .cdm states and covariances, and the
               expected values were converted to one JSON file. The .cdm covariances were

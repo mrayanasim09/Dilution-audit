@@ -3,7 +3,7 @@ message: "If you use this software, please cite it as below."
 title: "dilution-audit: auditing collision-avoidance decision policies under covariance miscalibration"
 authors:
   - family-names: Asim
-    given-names: Rayyan
+    given-names: Muhammad Rayan
 version: 0.0.1.dev0
 license: MIT
 repository-code: "https://github.com/mrayanasim09/Dilution-audit"
