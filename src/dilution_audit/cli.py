@@ -35,6 +35,7 @@ from dilution_audit.study import (
     run_pairs,
     run_searches,
     same,
+    tuning_need,
 )
 
 TAG = "prereg-v1.1"  #: from the main run on, the config must be the one in this tag
@@ -99,7 +100,7 @@ def check_grid(s: Session, step: str) -> Refined:
         variants: dict[str, Refined] = {"base": refined}
         variants.update((a, refined.doubled(a)) for a in axes)
         run_searches(store, s.runner, f"round-{number}", stage, variants, ks)
-        rows = [r for r in report.convergence(store) if r["round"] == number]
+        rows = [r for r in report.convergence(store, number) if r["round"] == number]
         for r in rows:
             note = "adopted" if r["adopted"] else "not resolved" if r["not resolved"] else ""
             s.say(
@@ -135,13 +136,16 @@ def pilot(s: Session) -> int:
         for side in ("R0", *(f"h1 {x}" for x in SIDES)):
             for k in c.h1_ks:
                 risk = np.array([p.mixed("risk", side, same(k)) for p in pairs])
-                # Against the cap, like the validity check, or against the risk if that is larger.
-                error = float(risk.std(ddof=1)) / len(risk) ** 0.5
-                error /= max(float(risk.mean()), c.caps[g])
+                error = float(risk.std(ddof=1)) / len(risk) ** 0.5 / float(risk.mean())
                 widths[f"{g}, {side}, k = {k}, relative standard error of risk"] = error
     for name, width in widths.items():
         s.say(f"pilot: {name}: {width:.2%}")
-    return events_needed(np.array(list(widths.values())), c.pilot_blocks, c.target)
+    blocks = events_needed(np.array(list(widths.values())), c.pilot_blocks, c.target)
+    assert c.grid_h1
+    train = max(blocks, *(x.train for x in (c.grid_h1, s.config.grid_k1) if x))
+    need = tuning_need(c, train, len(c.h1_ks) * blocks) / 1e9
+    s.say(f"pilot: with {blocks} blocks, a task of the main run needs {need:.1f} GB of memory")
+    return blocks
 
 
 def main_run(s: Session) -> None:
@@ -186,6 +190,21 @@ def write_report(s: Session) -> report.Tables:
     return tables
 
 
+class NothingToRun(Runner):
+    """For steps that only look at what earlier steps have finished."""
+
+    def __init__(self) -> None:
+        super().__init__(1)
+
+    def at_once(self, need: float) -> int:
+        return 1
+
+    def run(self, task: Any, calls: Any, need: float = 0.0) -> list[Any]:
+        if list(calls):
+            raise Stop("no finished results: run the steps cap, grid, converge and pilot first")
+        return []
+
+
 def check_decided(s: Session) -> None:
     """Stop if a decision in the config is not what its step gives. Finished files are used."""
 
@@ -197,7 +216,9 @@ def check_decided(s: Session) -> None:
         compare(name, value)
     compare("grid_k1", check_grid(s, "grid"))
     compare("grid_h1", check_grid(s, "converge"))
-    compare("blocks", pilot(s))
+    needed = pilot(s)
+    if not s.config.blocks_note:
+        compare("blocks", needed)
 
 
 def reproduce(s: Session) -> report.Tables:
@@ -236,7 +257,7 @@ def guard(path: Path, config: Config, step: str) -> None:
     if changed.returncode or changed.stdout.strip():
         raise Stop("commit or undo the changes in tracked files first")
     top = Path(git("rev-parse", "--show-toplevel").stdout.decode().strip()).resolve()
-    if not Path(__file__).resolve().is_relative_to(top):
+    if not Path(__file__).resolve().is_relative_to(top / "src"):  # .venv lies in the repo too
         raise Stop(f"the installed package is not the one in {top}")
     if step in AFTER_TAG:
         if git("diff", "--quiet", TAG, "--", ":/src").returncode:
@@ -259,8 +280,9 @@ def run(step: str, s: Session) -> None:
         decided = {"blocks": pilot(s)}
     else:
         s.store("main")  # stops here if something is not decided yet
-        if step != "reproduce":  # it checks by itself
-            check_decided(dataclasses.replace(s, say=lambda _: None))
+        if step != "reproduce":  # it runs the earlier steps itself
+            earlier: Any = NothingToRun()
+            check_decided(dataclasses.replace(s, runner=earlier, say=lambda _: None))
         {"main": main_run, "radius": radius, "explore": explore, "report": write_report,
          "reproduce": reproduce}[step](s)  # fmt: skip
     if decided:

@@ -11,6 +11,7 @@ import numpy as np
 from dilution_audit.pc import FloatArray
 from dilution_audit.stats import (
     CELLS,
+    THIN,
     Interval,
     claim,
     judge,
@@ -32,10 +33,10 @@ def pairs_of(store: Store, generator: str) -> list[Results]:
     return [store.read(f"{generator}-{pair}") for pair in range(store.config.pairs)]
 
 
-def convergence(store: Store) -> list[dict[str, Any]]:
+def convergence(store: Store, rounds: int | None = None) -> list[dict[str, Any]]:
     """One row per round, doubling and generator, for the step "grid" or "converge"."""
     out = []
-    for number in range(1, store.config.rounds + 1):
+    for number in range(1, (rounds or store.config.rounds) + 1):
         if not store.path(f"round-{number}").exists():
             break
         found = store.read(f"round-{number}")
@@ -264,7 +265,9 @@ def claims(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             check = "not checked" if second is None else "-"
         else:
             check = "holds" if second == {answer} else "depends on the single burn"
-        out.append({"policy": policy, "k": k, "adds more risk": answer, "second burn": check})
+        seen = any(r.get("seen before") for r in rows if (r["policy"], r["k long"]) == (policy, k))
+        out.append({"policy": policy, "k": k, "adds more risk": answer, "second burn": check,
+                    "seen before": seen})  # fmt: skip
     return out
 
 
@@ -315,7 +318,8 @@ def summarise(config: Config, root: Path) -> Tables:
             out["risk relative to the cap"].append(where | {
                 "risk / cap": i.mean, "low": i.low, "high": i.high,
                 "one-sided upper bound": upper_bound(risk),
-                "relative standard error": float(risk.std(ddof=1) / len(risk) ** 0.5 / i.mean),
+                "standard error / risk": float(risk.std(ddof=1) / len(risk) ** 0.5 / i.mean),
+                "standard error / cap": float(risk.std(ddof=1) / len(risk) ** 0.5),
             })  # fmt: skip
             fuel = t_interval(CM * np.array([p.mixed("fuel", side, k) for p in pairs]))
             most = CM * np.array([p.get("dear fuel", side, k) for p in pairs])
@@ -391,11 +395,18 @@ def summarise(config: Config, root: Path) -> Tables:
         for x in [[p.get("fallback", side) for p in pairs]]
     ]  # fmt: skip
     grids = [Store(config, step, root) for step in ("grid", "converge")]
-    out["training events before the first round"] = [
-        {"check": x.step, "training events": 2**n * config.start_blocks * config.block,
-         "fallback share": worst_fallback(x.read(f"early-{n}"), "early", config.generators)}
-        for x in grids for n in range(3) if x.path(f"early-{n}").exists()
-    ]  # fmt: skip
+    early: list[dict[str, Any]] = []
+    for grid in grids:
+        for n in range(3):
+            share = worst_fallback(grid.read(f"early-{n}"), "early", config.generators)
+            size = 2**n * config.start_blocks * config.block
+            early.append({"check": grid.step, "training events": size, "fallback share": share})
+            if share <= THIN:
+                break
+    out["training events before the first round"] = early
+    out["events of the main run"] = [
+        {"events per seed": (config.blocks or 0) * config.block, "note": config.blocks_note}
+    ]
     checks = [convergence(x) for x in grids]
     out["convergence of the MDP"] = [r for rows in checks for r in rows]
     left = [

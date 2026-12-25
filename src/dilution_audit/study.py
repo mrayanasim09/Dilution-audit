@@ -98,6 +98,7 @@ class Config:
     grid_k1: Refined | None = None
     grid_h1: Refined | None = None
     blocks: int | None = None  #: N, in blocks
+    blocks_note: str | None = None  #: why N is not what the pilot gives, and where that is logged
 
 
 _TUNING = ("inflations", "goals")
@@ -703,20 +704,21 @@ class Runner:
             self.pool.shutdown(cancel_futures=True)
 
     def at_once(self, need: float) -> int:
+        """How many tasks of ``need`` bytes run at the same time. Refuses one that never fits."""
+        if need > self.memory:
+            raise ValueError(
+                f"one task needs {need / 1e9:.1f} GB of memory, and --memory allows "
+                f"{self.memory / 1e9:.1f} GB"
+            )
         return max(1, min(self.workers, int(self.memory / need)))
 
     def run(
         self, task: Callable[..., T], calls: Iterable[tuple[Any, ...]], need: float = 1.2e9
     ) -> list[T]:
         """Results in the order of ``calls``. ``need``: bytes of memory of one task."""
-        if need > self.memory:
-            raise ValueError(
-                f"one task needs {need / 1e9:.1f} GB of memory, and --memory allows "
-                f"{self.memory / 1e9:.1f} GB"
-            )
+        limit = self.at_once(need)
         if self.pool is None:
             return [task(*call) for call in calls]
-        limit = self.at_once(need)
         todo, out = list(calls), {}
         running: dict[Future[T], int] = {}
         for n, call in enumerate(todo):
@@ -725,6 +727,11 @@ class Runner:
                 for done in wait(running, return_when=FIRST_COMPLETED).done:
                     out[running.pop(done)] = done.result()
         return [out[n] for n in range(len(todo))]
+
+
+def tuning_need(config: Config, train: int, tables: int) -> float:
+    """Bytes for one task of ``search_setting``. Measured on made-up tables, rounded up."""
+    return 4e8 + 330.0 * config.block * (train + tables)
 
 
 def tune(
@@ -736,6 +743,10 @@ def tune(
     """Run the searches of several places at once. Each place has its own work folder."""
     c = store.config
     blocks = {at: max(one.refined.train for one in s) for at, (_, s) in jobs.items()}
+    ks = max(len({k for one in s for k in one.ks}) for _, s in jobs.values())
+    need = tuning_need(c, max(blocks.values()), ks * tune_blocks)
+    # Where memory allows only a few tasks at once, each one uses the idle cores.
+    threads = max(1, runner.workers // runner.at_once(need))
     runner.run(
         store_dilution,
         [
@@ -745,11 +756,6 @@ def tune(
             for b in range(count)
         ],
     )
-    ks = max(len({k for one in s for k in one.ks}) for _, s in jobs.values())
-    # Measured on made-up tables, rounded up.
-    need = 4e8 + 330.0 * c.block * (max(blocks.values()) + ks * tune_blocks)
-    # Where memory allows only a few tasks at once, each one uses the idle cores.
-    threads = max(1, runner.workers // runner.at_once(need))
     runner.run(
         search_setting,
         [

@@ -159,10 +159,10 @@ def test_claims_need_both_orders() -> None:
 
 def test_events_needed() -> None:
     assert events_needed(np.array([0.01, 0.02]), 1) == 2
-    assert events_needed(np.array([0.0141]), 1) == 1
+    assert events_needed(np.array([0.0141]), 1) == 2
     assert events_needed(np.array([0.03]), 1) == 5
     assert events_needed(np.array([0.03]), 4) == 18
-    assert events_needed(np.array([0.0001]), 1) == 1
+    assert events_needed(np.array([0.0001]), 5) == 6  # the pilot has fewer events
     with pytest.raises(ValueError, match="finite"):
         events_needed(np.array([0.01, np.nan]), 1)
 

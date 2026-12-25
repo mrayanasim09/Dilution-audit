@@ -164,7 +164,12 @@ def judge(gains: Mapping[str, Sequence[float]], fallback: Mapping[str, float]) -
 
 
 def events_needed(widths: FloatArray, blocks: int, target: float = 0.02) -> int:
-    """Blocks of events for the main run: twice what the widest pilot result asks for."""
+    """Blocks of events for the main run: twice what the widest pilot result asks for.
+
+    Always more than ``blocks``, because the pilot has to use fewer events than the main run.
+    """
     if not np.isfinite(widths).all():
         raise ValueError("every width must be finite")
-    return max(1, int(np.ceil(2.0 * blocks * (float(np.max(widths)) / target) ** 2 - 1e-9)))
+    return max(
+        blocks + 1, int(np.ceil(2.0 * blocks * (float(np.max(widths)) / target) ** 2 - 1e-9))
+    )

@@ -401,6 +401,14 @@ def test_the_report_has_every_registered_output(tiny: Run) -> None:
     assert {"risk low", "fuel high", "weight low"} <= set(t["contributions by regime"][0])
     seen = [r for r in t["split of the added risk and fuel"] if r["seen before"]]
     assert {r["run"] for r in seen} == {"main"}
+    assert {(r["policy"], r["k"]) for r in t["which error adds more risk"] if r["seen before"]} == {
+        ("R0", 0.5)
+    }  # fmt: skip
+    for r in t["risk relative to the cap"]:
+        assert r["standard error / cap"] == pytest.approx(
+            r["standard error / risk"] * r["risk / cap"]
+        )
+    assert t["events of the main run"] == [{"events per seed": 2_000, "note": None}]
     assert {(r["policy"], r["k long"], r["burns"]) for r in seen} == {
         ("R0", 0.5, 1),
         ("R0", 0.5, 2),
@@ -490,33 +498,6 @@ def test_reached_training_repeats_h1_if_it_saves_or_cannot_be_judged(
         assert report.reached(config, {"g": []})[0]["repeat H1"] is repeat
 
 
-def test_the_pilot_measures_risk_against_the_cap_or_the_risk(
-    tiny: Run, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Risks 0.1 and 0.3 of the cap: 100% of their mean, but 10% of the cap."""
-    config = dataclasses.replace(tiny.config, blocks=None, caps={"toy-A": 1.0, "toy-B": 1.0})
-    monkeypatch.setattr(cli, "run_pairs", lambda *_: None)
-    fuel = {"h1 rule 0": 1.0, "h1 mdp 0": 1.0, "R0 0": 1.0}
-
-    def results(low: float, high: float) -> study.Results:
-        rows = [Row("met", s, 1.0) for s in ("h1 rule", "h1 mdp")]
-        rows += [Row("share", s, 0.0) for s in ("h1 rule", "h1 mdp", "R0")]
-        for name, f in fuel.items():
-            for k in (0.5, 1.0):
-                risk = high if name.startswith("R0") else low
-                for policy in (name, name[:-1] + "1"):
-                    spot = Row("fuel", policy, f, (k, k), (k, k))
-                    rows += [spot, spot._replace(quantity="risk", value=risk)]
-        return study.Results(rows)
-
-    monkeypatch.setattr(report, "pairs_of", lambda *_: [results(0.1, 20.0), results(0.3, 40.0)])
-    said: list[str] = []
-    cli.pilot(cli.Session(config, tiny.root, Runner(1), say=said.append))
-    for line in said:
-        if "risk" in line:
-            assert line.endswith(": 33.33%" if "R0" in line else ": 10.00%")
-
-
 def test_more_events_also_train_the_mdp() -> None:
     caps = {"toy-A": 1.0, "toy-B": 1.0}
     grids = {"grid_h1": Refined(train=4), "grid_k1": Refined(train=16)}
@@ -595,6 +576,21 @@ def test_rounds(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert max(last) == pytest.approx(0.03)
 
 
+def test_rounds_again_after_a_fix(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Old files of later rounds must not stop a repeated check, or enter its table."""
+    caps = {"toy-A": 1.0, "toy-B": 1.0}
+    config = dataclasses.replace(TINY, caps=caps, rounds=3)
+    gains = [{("pc", "toy-A"): 0.02}, {("pc", "toy-A"): 0.02}, {}]
+    invented(monkeypatch, [0.5, 0.5, 0.0], gains)
+    session = cli.Session(config, tmp_path, Runner(1), say=lambda _: None)
+    cli.check_grid(session, "grid")
+    monkeypatch.setattr(study, "source_hash", lambda: "after the fix")
+    invented(monkeypatch, [0.0] * 3, gains)
+    again = dataclasses.replace(session, again=True)
+    assert cli.check_grid(again, "grid") == Refined(pc=2, train=1)
+    assert len(report.convergence(again.store("grid"))) == 3 * 4 * 2
+
+
 def test_the_pilot_shows_only_precision(tiny: Run) -> None:
     shown = tiny.said["pilot"]
     allowed = (
@@ -602,8 +598,9 @@ def test_the_pilot_shows_only_precision(tiny: Run) -> None:
         r"pilot: toy-[AB], half-width of log Q: [\d.]+%",
         r"pilot: toy-[AB], (R0|h1 rule|h1 mdp), k = [\d.]+, relative standard error of risk: "
         r"[\d.]+%",
+        r"pilot: with \d+ blocks, a task of the main run needs [\d.]+ GB of memory",
     )
-    assert len(shown) == 4 + 2 + 12
+    assert len(shown) == 4 + 2 + 12 + 1
     assert all(any(re.fullmatch(p, line) for p in allowed) for line in shown), shown
     assert int(tiny.said["blocks"][0]) >= 1
     assert {p.name for p in (tiny.root / "tiny").iterdir()} >= {"blind"}
@@ -672,6 +669,25 @@ def test_later_steps_check_what_was_decided(tiny: Run, step: str) -> None:
     assert said == []
 
 
+@pytest.mark.parametrize("step", ["main", "report"])
+def test_later_steps_never_run_an_earlier_one(tiny: Run, tmp_path: Path, step: str) -> None:
+    session = cli.Session(tiny.config, tmp_path, Runner(1), say=lambda _: None)
+    with pytest.raises(cli.Stop, match="run the steps cap, grid, converge and pilot first"):
+        cli.run(step, session)
+    assert not list(tmp_path.rglob("*.parquet"))
+
+
+def test_another_n_needs_a_note(tiny: Run) -> None:
+    config = dataclasses.replace(tiny.config, blocks=99)
+    session = cli.Session(config, tiny.root, cli.NothingToRun(), say=lambda _: None)
+    with pytest.raises(cli.Stop, match="blocks in the config"):
+        cli.check_decided(session)
+    noted = dataclasses.replace(config, blocks_note="too large, logged on 1 January")
+    cli.check_decided(dataclasses.replace(session, config=noted))
+    # The note itself changes no file.
+    assert Store(noted, "main", tiny.root).stamp == Store(config, "main", tiny.root).stamp
+
+
 def test_guard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def git(*args: str) -> None:
         subprocess.run(
@@ -684,10 +700,14 @@ def test_guard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     config = dataclasses.replace(TINY, generators=("G-A", "G-B"))
     git("init", "-q")
     code = tmp_path / "src" / "cli.py"
+    copy = tmp_path / ".venv" / "cli.py"  # an old installed copy inside the repo
     code.parent.mkdir()
     code.write_bytes(b"x = 1\n")
     git("add", ".")
     git("commit", "-qm", "x")
+    with pytest.raises(cli.Stop, match="installed package is not the one"):
+        cli.guard(path, config, "cap")
+    monkeypatch.setattr(cli, "__file__", str(copy))
     with pytest.raises(cli.Stop, match="installed package is not the one"):
         cli.guard(path, config, "cap")
     monkeypatch.setattr(cli, "__file__", str(code))
