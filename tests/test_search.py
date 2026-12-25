@@ -195,7 +195,7 @@ def test_with_few_events_the_fixed_rule_decides() -> None:
     for c in found:
         assert np.all(c.policy.level == 2)
         np.testing.assert_array_equal(c.policy.table, np.tile(danger, (9, 1)))
-        assert c.fallback[0] == 1.0
+        assert c.fallback[0] == c.burns[0] > 0.0
 
 
 def test_each_k_has_its_own_weight() -> None:
@@ -247,6 +247,12 @@ def test_the_finest_grid_of_the_convergence_checks() -> None:
     )
 
 
+@pytest.mark.parametrize("sizes", [(3,), (3, 2), (3, 3, 3), ()])
+def test_join_refuses_missing_or_uneven_blocks(sizes: tuple[int, ...]) -> None:
+    with pytest.raises(ValueError, match="2 blocks of equal size"):
+        join((toy(n, (1.0,), 1)[0] for n in sizes), 2)
+
+
 def test_training_uses_little_extra_memory() -> None:
     n = 200_000
     t = join(iter([toy(n, (1.0,), 1)[0]]), 1)
@@ -286,10 +292,10 @@ def test_score_and_fallback_share() -> None:
     learned = np.array([[False, True], [False, True]])
     level = np.array([[0, 1], [0, 0]])
     # Event 0 never burns, 1 and 3 burn first (fallback), 2 cannot burn first and burns second.
-    fuel, risk, share = score(learned, level, states, t)
+    fuel, risk, burns, thin = score(learned, level, states, t)
     assert fuel == pytest.approx((2 * 1 + 3 * 2 + 4 * 1) / 4)
     assert risk == pytest.approx((1 * 0.5 + 2 * 0.1 + 3 * 0.2 + 4 * 0.1) / 4)
-    assert share == pytest.approx(6 / 9)
+    assert (burns, thin) == (pytest.approx(9 / 4), pytest.approx(6 / 4))
 
 
 def test_no_possible_burn() -> None:

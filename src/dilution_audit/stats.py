@@ -5,7 +5,7 @@ Every function works on finished numbers, one value per pair of seeds.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Literal, NamedTuple
 
 import numpy as np
@@ -139,6 +139,21 @@ def claim(s: Split) -> Literal["burn size", "decision", "no clear difference"]:
     if max(first.high, second.high) < 0.0:
         return "decision"
     return "no clear difference"
+
+
+class Judged(NamedTuple):
+    adopt: tuple[str, ...]
+    unresolved: tuple[str, ...]  #: little gained, but the fallback decides many burns
+
+
+GAIN = 0.01  #: a doubling that saves this much fuel is adopted
+THIN = 0.10  #: a larger share of burns decided by the fallback means too few training events
+
+
+def judge(gains: Mapping[str, Sequence[float]], fallback: Mapping[str, float]) -> Judged:
+    """One round of a convergence check. ``gains``: fuel saved by each doubling, per generator."""
+    adopt = tuple(axis for axis, g in gains.items() if max(g) >= GAIN)
+    return Judged(adopt, tuple(a for a in gains if a not in adopt and fallback[a] > THIN))
 
 
 def events_needed(widths: FloatArray, blocks: int, target: float = 0.02) -> int:

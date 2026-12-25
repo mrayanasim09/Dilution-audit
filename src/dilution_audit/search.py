@@ -83,12 +83,19 @@ def tables(
 def join(parts: Iterable[Table], count: int) -> Table:
     """One table for ``count`` equal blocks of events, as float32. Holds one block extra."""
     out: Any = []
-    for b, part in enumerate(parts):
+    filled = n = 0
+    for part in parts:
+        n = n or len(part.wait)
         if not out:
-            out = [np.empty((*x.shape[:-1], count * x.shape[-1]), np.float32) for x in part]
-        n = len(part.wait)
+            out = [np.empty((*x.shape[:-1], count * n), np.float32) for x in part]
+        if len(part.wait) != n or filled == count:
+            filled = -1
+            break
         for whole, x in zip(out, part, strict=True):
-            whole[..., b * n : (b + 1) * n] = x
+            whole[..., filled * n : (filled + 1) * n] = x
+        filled += 1
+    if filled != count:
+        raise ValueError(f"expected {count} blocks of equal size")
     return Table(*out)
 
 
@@ -108,17 +115,16 @@ def rule_scores(t: Table) -> FloatArray:
 
 def score(
     policy: BoolArray, level: IntArray, states: IntArray, t: Table
-) -> tuple[float, float, float]:
-    """Mean fuel, mean risk, and the share of burns that a fallback of thin bins decided."""
+) -> tuple[float, float, float, float]:
+    """Mean fuel, risk, burns, and burns that a fallback of thin bins decided."""
     fuel, risk = np.zeros(len(t.wait)), t.wait.astype(float)
     thin = np.zeros(len(t.wait), dtype=bool)
     for i in reversed(range(len(states))):
         burn = np.flatnonzero(policy[i][states[i]] & (t.cost[i] > 0.0))
         fuel[burn], risk[burn] = t.cost[i, burn], t.risk[i, burn]
         thin[burn] = level[i][states[i, burn]] > 0
-    burns = float(t.weight[fuel > 0.0].sum(dtype=float))
-    share = float(t.weight[thin].sum(dtype=float)) / burns if burns else 0.0
-    return float((t.weight * fuel).mean()), float((t.weight * risk).mean()), share
+    means = (float((t.weight * x).mean()) for x in (fuel, risk, 1.0 * (fuel > 0.0), 1.0 * thin))
+    return next(means), next(means), next(means), next(means)
 
 
 def cost_edges(t: Table, grid: Grid) -> FloatArray:
@@ -148,7 +154,8 @@ class Candidate(NamedTuple):
     policy: MDP
     fuel: FloatArray
     risk: FloatArray
-    fallback: FloatArray
+    burns: FloatArray
+    fallback: FloatArray  #: burns that a fallback of thin bins decided
 
 
 def search_mdps(
