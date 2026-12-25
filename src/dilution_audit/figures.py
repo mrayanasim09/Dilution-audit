@@ -94,7 +94,9 @@ def _fuel(plt: Any, tables: Tables) -> Any:
         _dot(ax, r["Q"], y, r["low"], r["high"], INK)
         ax.annotate(f"{r['Q']:.3f}", (r["high"], y), xytext=(6, 0), textcoords="offset points",
                     va="center", color=INK, fontsize=8)  # fmt: skip
-    ax.set_yticks(range(len(rows)), [f"{r['run']}, {r['generator']}" for r in rows])
+    marks = ["" if r["rule valid"] and r["mdp valid"] else " (not valid)" for r in rows]
+    names = [f"{r['run']}, {r['generator']}{m}" for r, m in zip(rows, marks, strict=True)]
+    ax.set_yticks(range(len(rows)), names)
     ax.set_ylim(len(rows) - 0.5, -0.5)
     ax.grid(axis="y", visible=False)
     ax.set_xlabel("Fuel of best rule / fuel of MDP (95% interval)")

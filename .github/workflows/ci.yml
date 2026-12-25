@@ -56,6 +56,8 @@ jobs:
           python-version: "3.13"
       - name: Install
         run: python -m pip install -e ".[test,study]"
+      - name: Check that both packages load (the tests skip if one is missing)
+        run: python -c "import matplotlib, pyarrow"
       - name: Tests
         run: pytest tests/test_study.py tests/test_steps.py
       - name: Reproduce the invented study

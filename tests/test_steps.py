@@ -4,6 +4,7 @@ import dataclasses
 import itertools
 import os
 import re
+import shutil
 import subprocess
 import sys
 from concurrent.futures.process import BrokenProcessPool
@@ -13,8 +14,9 @@ from typing import Any
 import numpy as np
 import pytest
 
-from dilution_audit import cli, report, study
+from dilution_audit import cli, figures, report, study
 from dilution_audit.policy import evaluate
+from dilution_audit.stats import Moved
 from dilution_audit.study import At, Cell, Config, Refined, Row, Runner, Store
 
 pytest.importorskip("pyarrow")
@@ -424,6 +426,32 @@ def test_the_report_has_every_registered_output(tiny: Run) -> None:
     assert len(figures) == 12
 
 
+def test_the_exploratory_repeat_of_h1(
+    tiny: Run, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = shutil.copytree(tiny.root, tmp_path / "copy")
+    monkeypatch.setattr(report, "reached", lambda *_: [{"generator": "toy-A", "repeat H1": True}])
+    with Runner(min(4, os.cpu_count() or 1)) as runner:
+        cli.explore(cli.Session(tiny.config, root, runner, say=lambda _: None))
+    tables = report.summarise(tiny.config, root)
+    for name, new in (("rule against MDP", 2), ("burns decided by a fallback", 2)):
+        found = [r for r in tables[name] if r["run"] == report.EXPLORATORY]
+        assert len(found) == new
+        assert len(tables[name]) == len(tiny.tables[name]) + new
+    assert {r["policy"] for r in found} == {"reached h1 mdp"}
+
+
+def test_the_fuel_figure_marks_a_run_that_is_not_valid() -> None:
+    from matplotlib import pyplot as plt
+
+    row = {"run": "H1", "generator": "g", "Q": 1.0, "low": 0.9, "high": 1.1}
+    rows = [row | {"rule valid": a, "mdp valid": b} for a, b in ((1, 1), (0, 1), (1, 0))]
+    figure = figures._fuel(plt, {"rule against MDP": rows})
+    labels = [t.get_text() for t in figure.axes[0].get_yticklabels()]
+    plt.close(figure)
+    assert labels == ["H1, g", "H1, g (not valid)", "H1, g (not valid)"]
+
+
 def test_only_the_cells_at_half_sigma_were_seen_before(
     tiny: Run, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -498,15 +526,28 @@ def test_no_ratio_of_fuel_that_is_not_positive() -> None:
     assert fine["pairs without a ratio"] == 0
     for top, bottom in (("rule", "mdp"), ("mdp", "rule")):
         found = report.fuel_ratio(bad, top, bottom, (1.0,), 1.0)
-        assert list(found.values()) == [None, None, None, 2]
+        assert list(found.values()) == [None, None, None, 2, 0]
+
+
+def test_fuel_that_is_not_at_the_cap_is_counted(monkeypatch: pytest.MonkeyPatch) -> None:
+    def off(pairs: list[study.Results], top: str, bottom: str) -> int:
+        n: int = report.fuel_ratio(pairs, top, bottom, (1.0,), 1.0)["pairs off the cap"]
+        return n
+
+    fine, missed = (comparison(0.9, met).files["rule"]["g"] for met in (1.0, 0.0))
+    assert off(fine, "rule", "mdp") == 0
+    assert off([fine[0], missed[1]], "rule", "mdp") == off([fine[0], missed[1]], "mdp", "rule") == 1
+    monkeypatch.setattr(study.Results, "at_equal_risk", lambda *_: Moved(0.5, 1.0, True))
+    assert off(fine, "rule", "mdp") == 2
 
 
 def test_reached_training_repeats_h1_if_it_saves_or_cannot_be_judged(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     config = dataclasses.replace(TINY, caps={"g": 1.0})
-    for ratio, repeat in ((None, True), (0.99, True), (0.995, False)):
-        monkeypatch.setattr(report, "fuel_ratio", lambda *_, x=ratio: {"fuel ratio": x})
+    for ratio, off, repeat in ((None, 0, True), (0.99, 0, True), (0.995, 0, False), (1.2, 1, True)):
+        found = {"fuel ratio": ratio, "pairs off the cap": off}
+        monkeypatch.setattr(report, "fuel_ratio", lambda *_, x=found: x)
         assert report.reached(config, {"g": []})[0]["repeat H1"] is repeat
 
 

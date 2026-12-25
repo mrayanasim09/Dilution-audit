@@ -27,6 +27,7 @@ from dilution_audit.study import AXES, SIDES, VERSIONS, Config, K, Results, Stor
 Tables = dict[str, list[dict[str, Any]]]
 CM = 1e5  #: km/s to cm/s
 ENOUGH = 0.99  #: H1 is repeated if training on reached events lowers fuel to this ratio
+EXPLORATORY = "H1, MDP trained on reached events (exploratory)"  #: name of that repeat
 
 
 def pairs_of(store: Store, generator: str) -> list[Results]:
@@ -178,9 +179,8 @@ def comparisons(config: Config, root: Path) -> dict[str, Comparison]:
     if any(r["repeat H1"] for r in reached(config, files)):
         store = Store(config, "explore", root)
         more = {g: pairs_of(store, g) for g in config.generators}
-        name = "H1, MDP trained on reached events (exploratory)"
-        out[name] = Comparison(
-            name, files, more, ("h1 rule", "reached h1 mdp"), config.h1_ks, config.caps
+        out[EXPLORATORY] = Comparison(
+            EXPLORATORY, files, more, ("h1 rule", "reached h1 mdp"), config.h1_ks, config.caps
         )
     return out
 
@@ -188,11 +188,17 @@ def comparisons(config: Config, root: Path) -> dict[str, Comparison]:
 def fuel_ratio(pairs: list[Results], top: str, bottom: str, ks: Sequence[float],
                cap: float) -> dict[str, Any]:  # fmt: skip
     """Mean ratio of fuel at equal risk. None if one of the fuels is not positive in some pair."""
-    a, b = (np.array([p.at_equal_risk(x, ks, cap).fuel for p in pairs]) for x in (top, bottom))
+    moved = [[p.at_equal_risk(x, ks, cap) for p in pairs] for x in (top, bottom)]
+    a, b = (np.array([m.fuel for m in side]) for side in moved)
     bad = int(np.sum(np.minimum(a, b) <= 0.0))
+    # A single policy is never moved, so only its tuning tells that it is above the cap.
+    off = sum(
+        one.missed or two.missed or min(p.get("met", top), p.get("met", bottom)) != 1.0
+        for p, one, two in zip(pairs, *moved, strict=True)
+    )
     i = None if bad else t_interval(a / b)
     return {"fuel ratio": i and i.mean, "low": i and i.low, "high": i and i.high,
-            "pairs without a ratio": bad}  # fmt: skip
+            "pairs without a ratio": bad, "pairs off the cap": off}  # fmt: skip
 
 
 def reached(config: Config, files: dict[str, list[Results]]) -> list[dict[str, Any]]:
@@ -201,8 +207,9 @@ def reached(config: Config, files: dict[str, list[Results]]) -> list[dict[str, A
     out = []
     for g, pairs in files.items():
         row = fuel_ratio(pairs, "reached mdp", "k1 mdp", (1.0,), config.caps[g])
-        # Without a ratio nobody knows whether the training matters, so H1 is repeated as well.
-        repeat = row["fuel ratio"] is None or row["fuel ratio"] <= ENOUGH
+        # Without a ratio at the cap nobody knows whether the training matters, so H1 is repeated.
+        ratio = row["fuel ratio"]
+        repeat = ratio is None or ratio <= ENOUGH or row["pairs off the cap"] > 0
         out.append({"generator": g, **row, "repeat H1": repeat})
     return out
 
@@ -390,6 +397,8 @@ def summarise(config: Config, root: Path) -> Tables:
             *(("main", g, p, ("h1 mdp", "stress mdp", "k1 mdp", "reached mdp"))
               for g, p in files.items()),
             ("fixed radius", first, fixed, ("k1 mdp",)),
+            *((EXPLORATORY, g, p, ("reached h1 mdp",))
+              for g, p in (runs[EXPLORATORY].files["mdp"] if EXPLORATORY in runs else {}).items()),
         )
         for side in sides
         for x in [[p.get("fallback", side) for p in pairs]]
