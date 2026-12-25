@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -12,7 +13,7 @@ from dilution_audit.pc import FloatArray, dilution_coordinate_many, pc_circle_ma
 from dilution_audit.policy import BoolArray, burn_size
 from dilution_audit.scenario import Observed
 
-IntArray = NDArray[np.intp]
+IntArray = NDArray[np.signedinteger[Any]]
 
 
 @dataclass(frozen=True)
@@ -59,6 +60,8 @@ def levels(
     Own events are used if they count like at least ``min_count`` equal ones: (sum w)^2 / sum w^2.
     """
 
+    weight = np.asarray(weight, dtype=float)
+
     def enough(x: IntArray, size: int) -> BoolArray:
         total = np.bincount(x, weight, size)
         # The small factor keeps 200 equal weights at 200 despite rounding.
@@ -75,7 +78,7 @@ def levels(
 def induct(
     states: IntArray,
     repeat: int,
-    burn: FloatArray,
+    burn: Callable[[int], FloatArray],
     wait: FloatArray,
     weight: FloatArray,
     possible: BoolArray,
@@ -84,18 +87,54 @@ def induct(
 ) -> BoolArray:
     """Train from the last update back to the first. Returns "burn?" per update and state.
 
-    ``states``, ``burn`` (the total cost if the burn happens now) and ``possible`` have the shape
-    (updates, events); ``wait`` is the cost per event if no burn ever happens. ``repeat`` is the
-    number of states per Pc bin, and ``fallback`` the fixed rule per Pc bin.
+    ``states`` and ``possible`` have the shape (updates, events). ``burn(i)`` is the total cost of
+    every event if the burn happens at update i, and ``wait`` if no burn ever happens. ``repeat``
+    is the number of states per Pc bin, and ``fallback`` the fixed rule per Pc bin.
     """
     size = len(fallback) * repeat
     policy = np.empty((len(states), size), dtype=bool)
     cost = np.asarray(wait, dtype=float)
     for i in reversed(range(len(states))):
-        gain = np.bincount(states[i], np.where(possible[i], (burn[i] - cost) * weight, 0.0), size)
+        now = burn(i)
+        gain = np.bincount(states[i], np.where(possible[i], (now - cost) * weight, 0.0), size)
         pc_bin = np.repeat(gain.reshape(-1, repeat).sum(axis=1), repeat)
         policy[i] = np.choose(level[i], [gain < 0.0, pc_bin < 0.0, np.repeat(fallback, repeat)])
-        cost = np.where(policy[i][states[i]] & possible[i], burn[i], cost)
+        cost = np.where(policy[i][states[i]] & possible[i], now, cost)
+    return policy
+
+
+def reached(
+    policy: BoolArray,
+    level: IntArray,
+    states: IntArray,
+    burn: Callable[[int], FloatArray],
+    wait: FloatArray,
+    weight: FloatArray,
+    possible: BoolArray,
+    min_count: float = 200.0,
+    passes: int = 2,
+) -> BoolArray:
+    """Improve a trained policy with the events that really get to each update.
+
+    ``induct`` also learns from events that an earlier update has already burned. Each pass goes
+    from the first update to the last and decides every state again, from the events not burned
+    before. States that were decided by a fallback, or that now have fewer than ``min_count``
+    events, keep their decision. The cost of the training events can only fall.
+    """
+    policy, weight = policy.copy(), np.asarray(weight, dtype=float)
+    size = policy.shape[1]
+    for _ in range(passes):
+        # later[i]: cost of every event if it waits at update i and then follows the policy.
+        later = [np.asarray(wait, dtype=float)]
+        for i in reversed(range(1, len(states))):
+            later.append(np.where(policy[i][states[i]] & possible[i], burn(i), later[-1]))
+        free = np.ones(len(wait), dtype=bool)
+        for i, x in enumerate(states):
+            w = np.where(free, weight, 0.0)
+            gain = np.bincount(x, np.where(possible[i], (burn(i) - later.pop()) * w, 0.0), size)
+            own = levels(x[None], 1, w, size, min_count)[0] == 0
+            policy[i] = np.where(own & (level[i] == 0), gain < 0.0, policy[i])
+            free &= ~(policy[i][x] & possible[i])
     return policy
 
 

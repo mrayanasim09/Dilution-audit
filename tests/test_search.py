@@ -1,4 +1,5 @@
 import itertools
+import tracemalloc
 
 import numpy as np
 import pytest
@@ -14,6 +15,7 @@ from dilution_audit.search import (
     cost_edges,
     dilution,
     draw_k,
+    join,
     mix,
     rule_scores,
     score,
@@ -62,7 +64,9 @@ def test_tables_agree_with_evaluate(events: Events, s: np.ndarray, version: str,
         repeat, thin = 5 * (4 if with_s else 1), np.arange(27) >= 15
         level = levels(x, repeat, t.weight, 27, 20.0)
         burn = 3.6e6 * t.cost + 1e6 * t.risk
-        learned = induct(x, repeat, burn, 1e6 * t.wait, t.weight, t.cost > 0.0, thin, level)
+        learned = induct(
+            x, repeat, burn.__getitem__, 1e6 * t.wait, t.weight, t.cost > 0.0, thin, level
+        )
         policy = MDP(learned, level, GRID, edges, inflation, goal, with_s, events.hours)
         stop = np.take_along_axis(learned, x, 1) & (t.cost > 0.0)
         assert set(np.unique(np.take_along_axis(level, x, 1)[stop])) == {0, 1, 2}
@@ -208,6 +212,46 @@ def test_same_seed_same_policy() -> None:
     for a, b in zip(one, two, strict=True):
         np.testing.assert_array_equal(a.policy.table, b.policy.table)
         np.testing.assert_array_equal(a.risk, b.risk)
+
+
+def test_joined_tables_give_the_same_policy() -> None:
+    """Blocks are kept as float32. The policy stays the same, and so do its scores."""
+    parts = [toy(4_000, (1.0,), seed)[0] for seed in (1, 2, 3)]
+    whole = Table(*(np.concatenate(columns, axis=-1) for columns in zip(*parts, strict=True)))
+    small = join(parts)
+    assert {column.dtype for column in small} == {np.dtype("float32")}
+    which = np.zeros(12_000, int)
+    args = (splits(1, 1), 1e-4, GRID, 1.0, 1e-5, True, HOURS)
+    one, two = (search_mdps(t, which, [t], *args) for t in (whole, small))
+    for a, b in zip(one, two, strict=True):
+        np.testing.assert_array_equal(a.policy.table, b.policy.table)
+        np.testing.assert_allclose([a.fuel[0], a.risk[0]], [b.fuel[0], b.risk[0]], rtol=1e-6)
+
+
+def test_training_uses_little_extra_memory() -> None:
+    n = 200_000
+    t = join([toy(n, (1.0,), 1)[0]])
+    x = state(GRID, t.pc, t.cost, t.s, cost_edges(t, GRID))
+    level, fixed = levels(x, 20, t.weight, 27), np.arange(27) >= 15
+    weight, possible = np.full(n, 1e3), t.cost > 0.0
+    tracemalloc.start()
+    induct(
+        x, 20, lambda i: t.cost[i] + weight * t.risk[i], t.wait, t.weight, possible, fixed, level
+    )
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert peak < 6 * 8 * n  # six columns of float64, not one per update
+
+
+def test_training_on_reached_events_lowers_its_cost() -> None:
+    t, which = toy(20_000, (1.0,), 1)[0], np.zeros(20_000, int)
+    args = (which, [t], splits(1, 1), 1e-4, GRID, 1.0, 1e-5, False, HOURS)
+    plain, better = search_mdps(t, *args), search_mdps(t, *args, only_reached=True)
+    for i in (0, 1):  # the same two weights in both searches
+        weight = 10 ** (1.0, 11.0)[i]
+        a, b = (3.6e6 * c[i].fuel[0] + weight * c[i].risk[0] for c in (plain, better))
+        assert b <= a * (1 + 1e-12)
+    assert b < a
 
 
 def test_score_and_fallback_share() -> None:

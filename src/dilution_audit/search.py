@@ -7,11 +7,11 @@ from __future__ import annotations
 
 import itertools
 from collections.abc import Iterator, Sequence
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import numpy as np
 
-from dilution_audit.mdp import MDP, Grid, IntArray, induct, levels, state
+from dilution_audit.mdp import MDP, Grid, IntArray, induct, levels, reached, state
 from dilution_audit.pc import FloatArray, dilution_coordinate_many, pc_circle_many
 from dilution_audit.policy import BoolArray, burn_size
 from dilution_audit.scenario import HOURS, Events
@@ -80,12 +80,18 @@ def tables(
         yield Table(pc, cost, risk, shifted, wait, events.weight)
 
 
+def join(parts: Sequence[Table]) -> Table:
+    """One table for all blocks of events, as float32."""
+    small: Any = [np.concatenate(x, axis=-1, dtype=np.float32) for x in zip(*parts, strict=True)]
+    return Table(*small)
+
+
 def rule_scores(t: Table) -> FloatArray:
     """Mean fuel and risk of every rule in ``RULES``, shape (279, 2)."""
     updates, thresholds = len(HOURS), len(RULES) // len(HOURS)
     out = np.empty((updates, thresholds, 2))
     for j in range(thresholds):
-        fuel, risk = np.zeros(len(t.wait)), t.wait.copy()
+        fuel, risk = np.zeros(len(t.wait)), t.wait.astype(float)
         # From the last cutoff to the first: an earlier burn replaces a later one.
         for i in reversed(range(updates)):
             burn = np.flatnonzero((t.pc[i] >= RULES[j][1]) & (t.cost[i] > 0.0))
@@ -98,13 +104,14 @@ def score(
     policy: BoolArray, level: IntArray, states: IntArray, t: Table
 ) -> tuple[float, float, float]:
     """Mean fuel, mean risk, and the share of burns that a fallback of thin bins decided."""
-    fuel, risk, thin = np.zeros(len(t.wait)), t.wait.copy(), np.zeros(len(t.wait), dtype=bool)
+    fuel, risk = np.zeros(len(t.wait)), t.wait.astype(float)
+    thin = np.zeros(len(t.wait), dtype=bool)
     for i in reversed(range(len(states))):
         burn = np.flatnonzero(policy[i][states[i]] & (t.cost[i] > 0.0))
         fuel[burn], risk[burn] = t.cost[i, burn], t.risk[i, burn]
         thin[burn] = level[i][states[i, burn]] > 0
-    burns = float(t.weight[fuel > 0.0].sum())
-    share = float(t.weight[thin].sum()) / burns if burns else 0.0
+    burns = float(t.weight[fuel > 0.0].sum(dtype=float))
+    share = float(t.weight[thin].sum(dtype=float)) / burns if burns else 0.0
     return float((t.weight * fuel).mean()), float((t.weight * risk).mean()), share
 
 
@@ -149,12 +156,14 @@ def search_mdps(
     goal: float,
     with_dilution: bool,
     hours: FloatArray,
+    only_reached: bool = False,
 ) -> list[Candidate]:
     """Train 15 MDPs per row of ``shares``, for one setting and one version of the state.
 
     Event i of ``train`` was seen at the k number ``which[i]``. ``tune`` has one table per k.
     The risk at k number j has the weight 10**x * shares[row, j]. x is searched from 1 to 11
     (both ends, then 13 bisection steps) towards a largest risk over all k equal to ``cap``.
+    With ``only_reached``, every policy is improved by ``reached`` before it is scored.
     """
     edges = cost_edges(train, grid)
     repeat = (grid.cost_bins + 1) * (len(grid.dilution_edges) + 1 if with_dilution else 1)
@@ -162,19 +171,29 @@ def search_mdps(
     fixed = np.arange(grid.pc_bins) >= 5 * grid.pc_per_decade
 
     def states_of(t: Table) -> IntArray:
-        return state(grid, t.pc, t.cost, t.s if with_dilution else None, edges)
+        # One update at a time and as int16, because a study has millions of events.
+        rows = (
+            state(grid, t.pc[i], t.cost[i], t.s[i] if with_dilution else None, edges)
+            for i in range(len(t.pc))
+        )
+        return np.stack([x.astype(np.int16) for x in rows])
 
     states, tuning = states_of(train), [states_of(t) for t in tune]
     level = levels(states, repeat, train.weight, grid.pc_bins)
-    fuel, possible = WEIGHT_UNIT * train.cost, train.cost > 0.0
+    possible = train.cost > 0.0
     found: list[Candidate] = []
 
     def largest_risk(x: float, share: FloatArray) -> float:
         weight = 10**x * share[which]
-        learned = induct(
-            states, repeat, fuel + weight * train.risk, weight * train.wait, train.weight,
-            possible, fixed, level,
-        )  # fmt: skip
+        wait = weight * train.wait
+
+        def burn(i: int) -> FloatArray:
+            out: FloatArray = WEIGHT_UNIT * train.cost[i] + weight * train.risk[i]
+            return out
+
+        learned = induct(states, repeat, burn, wait, train.weight, possible, fixed, level)
+        if only_reached:
+            learned = reached(learned, level, states, burn, wait, train.weight, possible)
         policy = MDP(learned, level, grid, edges, inflation, goal, with_dilution, hours)
         scores = [score(learned, level, x, t) for x, t in zip(tuning, tune, strict=True)]
         found.append(Candidate(policy, *np.array(scores).T))

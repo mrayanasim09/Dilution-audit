@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from dilution_audit import simulate
-from dilution_audit.mdp import MDP, Grid, induct, levels, state
+from dilution_audit.mdp import MDP, Grid, induct, levels, reached, state
 
 NONE = np.zeros(2, bool)  # the fixed rule of thin bins: never burn
 
@@ -21,7 +21,7 @@ def solve(
 ) -> np.ndarray:
     level = levels(states, repeat, weight, len(fallback), min_count)
     possible = np.ones(states.shape, bool) if possible is None else possible
-    return induct(states, repeat, burn, wait, weight, possible, fallback, level)
+    return induct(states, repeat, burn.__getitem__, wait, weight, possible, fallback, level)
 
 
 # ---------------------------------------------------------------- gate G4
@@ -53,6 +53,58 @@ def test_g4_two_epoch_closed_form(high: int, n: int, burns: bool) -> None:
     policy = solve(states, np.stack([np.ones(n), np.full(n, 3.0)]), 100.0 * later, np.ones(n))
     assert policy[1].tolist() == [False, True]
     assert policy[0, 0] == burns  # exactly when high / n > 1 / 3
+
+
+def paid(
+    policy: np.ndarray,
+    states: np.ndarray,
+    burn: np.ndarray,
+    wait: np.ndarray,
+    possible: np.ndarray | bool = True,
+) -> np.ndarray:
+    burns = np.take_along_axis(policy, states, 1) & possible
+    return np.where(burns.any(0), burn[burns.argmax(0), np.arange(len(wait))], wait)
+
+
+def test_training_on_reached_events() -> None:
+    """In the G4 example, two later decisions were learned from events that burn earlier."""
+    policy = solve(G4_BINS, G4_BURN, G4_NEVER, G4_WEIGHT)
+    before = policy.copy()
+    own, possible = np.zeros((3, 2), int), np.ones((3, 6), bool)
+    better = reached(policy, own, G4_BINS, G4_BURN.__getitem__, G4_NEVER, G4_WEIGHT, possible, 0.0)
+    np.testing.assert_array_equal(policy, before)  # the input is not changed
+    assert (G4_WEIGHT * paid(better, G4_BINS, G4_BURN, G4_NEVER)).sum() == 23
+
+
+def test_reached_never_costs_more_in_training() -> None:
+    lower = second = 0
+    for seed in range(50):
+        rng = np.random.default_rng(seed)
+        states = rng.integers(0, 6, (4, 300))
+        burn, wait = rng.exponential(1.0, (4, 300)), 2.0 * rng.exponential(1.0, 300) * states[3]
+        weight = rng.uniform(1.0, 3.0, 300)
+        fixed, possible = np.zeros(6, bool), rng.random((4, 300)) < 0.7
+        policy = solve(states, burn, wait, weight, possible, fallback=fixed)
+        args = (states, burn.__getitem__, wait, weight, possible, 0.0)
+        one = reached(policy, np.zeros((4, 6), int), *args, passes=1)
+        better = reached(policy, np.zeros((4, 6), int), *args)
+        old, once, new = (
+            (weight * paid(p, states, burn, wait, possible)).sum() for p in (policy, one, better)
+        )
+        assert new <= once + 1e-9 <= old + 2e-9
+        lower += new < old - 1e-9
+        second += new < once - 1e-9
+    assert lower > 10
+    assert second > 0  # two passes, as in the plan
+
+
+def test_reached_leaves_thin_bins_alone() -> None:
+    policy = solve(G4_BINS, G4_BURN, G4_NEVER, G4_WEIGHT)
+    possible = np.ones((3, 6), bool)
+    args = (G4_BINS, G4_BURN.__getitem__, G4_NEVER, G4_WEIGHT, possible)
+    own, fallback = np.zeros((3, 2), int), np.ones((3, 2), int)
+    np.testing.assert_array_equal(reached(policy, own, *args, 200.0), policy)
+    np.testing.assert_array_equal(reached(policy, fallback, *args, 0.0), policy)
 
 
 # ---------------------------------------------------------------- training rules
@@ -95,7 +147,14 @@ def test_thin_bins_use_the_pc_bin_and_then_the_fixed_rule() -> None:
     level = levels(states, 2, np.ones(320), 2, 200.0)
     assert level.tolist() == [[0, 1, 2, 2]]
     policy = induct(
-        states, 2, burn, np.zeros(320), np.ones(320), np.ones((1, 320), bool), fallback, level
+        states,
+        2,
+        burn.__getitem__,
+        np.zeros(320),
+        np.ones(320),
+        np.ones((1, 320), bool),
+        fallback,
+        level,
     )
     assert policy.tolist() == [[True, True, True, True]]
     assert solve(states, burn, np.zeros(320), np.ones(320), repeat=2).tolist() == [
@@ -111,6 +170,7 @@ def test_effective_count() -> None:
 
     assert level(np.ones(200)) == 0
     assert level(np.full(200, 0.37)) == 0
+    assert level(np.full(200, 2.3, np.float32)) == 0
     assert level(np.ones(199)) == 2
     assert level(np.r_[np.ones(1_000), 500.0]) == 2  # one event with a large weight dominates
 
