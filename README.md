@@ -13,6 +13,8 @@ Operators decide whether to wait or to maneuver from the probability of collisio
 
 Kim et al. (arXiv:2609.13428) plan with a fixed burn size and vary the tracking quality, but report no case with a wrong covariance.
 
+Shen et al. ([2026](https://doi.org/10.1088/1742-6596/3350/1/012035)) tune how long a rule waits, trading fuel against missed and false alarms. Georges and Abdin (arXiv:2602.06088) train a policy with memory under poor observations.
+
 All of these policies trust the covariance they are given. It can be used twice: to decide whether to burn, and to size the burn. When the uncertainty is large, Pc is *diluted*: it shrinks because the data are poor, not because the encounter is safe. Hejduk, Snow and Newman (2019) analyse this case.
 
 This project asks:
