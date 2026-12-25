@@ -50,8 +50,23 @@ The paper does not state the spread of the misses, the exact covariances, the si
 
 Five rounds of fits were run, each chosen on Table 3 only, with different shapes of the miss distribution and wider searches. The largest error in Table 3 fell from 0.063 to 0.011. Every round missed the success rate at 8 h, by 0.03 to 0.09. The fit shown here is the last one and the closest to Table 3. A looser pass rule was considered after the first attempt and dropped, because wrong models would pass it too.
 
+## Second attempt (2026-12-25)
+
+**Not replicated either.** A new model was written from the paper with Keplerian orbits. One version of it was written down before it was compared with Table 4, under the same pass rule. The covariances are those of the example message times 0.5, and the misses are normal with 150 m per axis. Both values were chosen with Table 3 only. Costs use the exact smallest burn, averaged over all encounters, with zero where the rule did not burn. It was run once, with 200,000 encounters.
+
+| Rule | Result |
+|---|---|
+| 1. Shares of Table 3 within 0.05 | met: largest error 0.031 |
+| 2. Success within 0.01 | **not met**: 0.883 instead of 0.939 at 8 h; within 0.01 from 16 h on |
+| 3. Cost ratios within 10% | **not met**: up to 45% off (safe) and 86% (unsafe) |
+| 4. Same order | **not met**: the safe cost rises from 8 h to 24 h |
+
+Then 12,428 other settings of the miss and the covariances were tried, for the success rates only. 284 of them match Table 3 within 0.05. None gives all nine success rates within 0.01, and their success rate at 8 h is 0.86 to 0.92, against 0.939 in the paper. This search came after the result, so it could not pass the gate. Other ways to average the costs, and burn steps of 0.001 to 0.03 m/s, were also tried and could not pass it either.
+
+So the inputs we varied do not explain the gap at 8 h. Something else differs between the two simulations, and an error on our side is not excluded. The scripts of this attempt are not in the repository.
+
 ## What this means for the study
 
 - The rule code itself agrees with a separate loop written from Algorithm 4, for every encounter and all nine cutoffs (`tests/test_policy.py`).
 - The study uses its own generators, not this one.
-- The registered plan needs G5 before the full experiment. Until then the authors can be asked for the missing inputs. Whatever is decided is recorded in the deviations log of the plan.
+- The registered plan needs G5 before the full experiment. What stands in for it is recorded in the deviations log of the plan (2026-12-25, last entry).
