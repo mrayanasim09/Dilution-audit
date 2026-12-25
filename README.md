@@ -110,14 +110,14 @@ This writes tables to `results/toy/report.md` and figures to `results/toy/figure
 
 ## How correctness is checked
 
-Results are not produced until every validation gate passes. The gates are:
+The registered experiment runs after these checks. One of them, the replication, is not met. The [deviations log](prereg/HYPOTHESES.md#deviations-log) says what stands in for it. The checks are:
 
 - reproducing NASA CARA's public 2D Pc test cases,
 - agreeing with independent Pc implementations,
 - Monte Carlo vs analytic Pc agreeing within 3 standard errors,
 - simulated errors having the covariance they claim, within sampling error, and counted collisions agreeing with the exact Pc,
 - a hand-traced toy MDP,
-- replicating a published baseline ([tried, not met yet](validation/kuhl_replication.md)),
+- replicating a published baseline ([tried twice, not met](validation/kuhl_replication.md)),
 - one-command regeneration of every figure.
 
 See [`ROADMAP.md`](ROADMAP.md).

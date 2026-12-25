@@ -249,11 +249,19 @@ def guard(path: Path, config: Config, step: str) -> None:
 
     After a bug fix, ``TAG`` has to name a new tag, and the deviations log says why.
     """
+
+    def git(*args: str, folder: Path = path.parent) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.run(["git", *args], cwd=folder, capture_output=True, check=False)
+
+    # Result files name the commit of the current folder. No repository gives an empty text.
+    here, home = (
+        git("rev-parse", "--show-toplevel", folder=f).stdout.decode().strip()
+        for f in (Path.cwd(), Path(__file__).parent)
+    )
+    if here != home:
+        raise Stop(f"start this from {home or 'a folder that is in no git repository'}")
     if all(g in toy.SHRINK for g in config.generators):
         return
-
-    def git(*args: str) -> subprocess.CompletedProcess[bytes]:
-        return subprocess.run(["git", *args], cwd=path.parent, capture_output=True, check=False)
 
     changed = git("status", "--porcelain", "--untracked-files=no")
     if changed.returncode or changed.stdout.strip():
@@ -261,8 +269,6 @@ def guard(path: Path, config: Config, step: str) -> None:
     top = Path(git("rev-parse", "--show-toplevel").stdout.decode().strip()).resolve()
     if not Path(__file__).resolve().is_relative_to(top / "src"):  # .venv lies in the repo too
         raise Stop(f"the installed package is not the one in {top}")
-    if not Path.cwd().resolve().is_relative_to(top):  # result files name the commit found here
-        raise Stop(f"start this from {top}")
     if step in AFTER_TAG:
         if git("diff", "--quiet", TAG, "--", ":/src").returncode:
             raise Stop(f"the code in src is not the code in the tag {TAG}")
