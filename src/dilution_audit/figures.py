@@ -146,6 +146,10 @@ def _split(plt: Any, tables: Tables) -> Any:
                 if (r["generator"], r["k long"]) != (g, k):
                     continue
                 y = lines.index((r["policy"], r["burns"]))
+                if r["seen before"]:
+                    ax.annotate("seen before the study", (1.0, y - 0.42),
+                                xycoords=("axes fraction", "data"), ha="right", va="center",
+                                fontsize=7, color=QUIET)  # fmt: skip
                 for part, shift, color, marker, filled in (
                     ("decision_first", -0.27, BLUE, "o", True),
                     ("decision_second", -0.09, BLUE, "o", False),
@@ -156,18 +160,13 @@ def _split(plt: Any, tables: Tables) -> Any:
                     _dot(ax, x, y + shift, low, high, color, marker, filled)
             ax.set_title(f"{g}, k = {k:g}")
             ax.grid(axis="y", visible=False)
-            # The plan discloses that this cell was seen before the study.
             names = [
                 f"{NAMES[_family(p)]}{', 2 burns' if burns == 2 else ''}" for p, burns in lines
             ]
             ax.set_yticks(range(len(lines)), names)
             ax.set_ylim(len(lines) - 0.5, -0.5)
-            if k == 0.5 and ("R0", 1) in lines:
-                ax.annotate("seen before the study", (1.0, lines.index(("R0", 1)) - 0.42),
-                            xycoords=("axes fraction", "data"), ha="right", va="center",
-                            fontsize=7, color=QUIET)  # fmt: skip
     for ax in axes[-1]:
-        ax.set_xlabel("Added risk / cap")
+        ax.set_xlabel(f"Added risk / cap ({rows[0]['interval']:g}% interval)")
     handles = [
         plt.Line2D([], [], color=c, marker=m, markerfacecolor=c if filled else "white", label=text)
         for c, m, filled, text in (

@@ -174,7 +174,7 @@ def comparisons(config: Config, root: Path) -> dict[str, Comparison]:
             ("k = 1, fixed radius", fixed, k1, (1.0,), config.radius_caps),
         )
     }  # fmt: skip
-    if min(r["fuel ratio"] for r in reached(config, files)) <= ENOUGH:
+    if any(r["repeat H1"] for r in reached(config, files)):
         store = Store(config, "explore", root)
         more = {g: pairs_of(store, g) for g in config.generators}
         name = "H1, MDP trained on reached events (exploratory)"
@@ -184,19 +184,25 @@ def comparisons(config: Config, root: Path) -> dict[str, Comparison]:
     return out
 
 
+def fuel_ratio(pairs: list[Results], top: str, bottom: str, ks: Sequence[float],
+               cap: float) -> dict[str, Any]:  # fmt: skip
+    """Mean ratio of fuel at equal risk. None if one of the fuels is not positive in some pair."""
+    a, b = (np.array([p.at_equal_risk(x, ks, cap).fuel for p in pairs]) for x in (top, bottom))
+    bad = int(np.sum(np.minimum(a, b) <= 0.0))
+    i = None if bad else t_interval(a / b)
+    return {"fuel ratio": i and i.mean, "low": i and i.low, "high": i and i.high,
+            "pairs without a ratio": bad}  # fmt: skip
+
+
 def reached(config: Config, files: dict[str, list[Results]]) -> list[dict[str, Any]]:
     """Fuel at the cap of the MDP trained on reached events, relative to the registered one."""
     assert config.caps
     out = []
     for g, pairs in files.items():
-        ratio = [
-            p.at_equal_risk("reached mdp", (1.0,), config.caps[g]).fuel
-            / p.at_equal_risk("k1 mdp", (1.0,), config.caps[g]).fuel
-            for p in pairs
-        ]
-        interval = t_interval(np.array(ratio))
-        out.append({"generator": g, "fuel ratio": interval.mean, "low": interval.low,
-                    "high": interval.high, "repeat H1": interval.mean <= ENOUGH})  # fmt: skip
+        row = fuel_ratio(pairs, "reached mdp", "k1 mdp", (1.0,), config.caps[g])
+        # Without a ratio nobody knows whether the training matters, so H1 is repeated as well.
+        repeat = row["fuel ratio"] is None or row["fuel ratio"] <= ENOUGH
+        out.append({"generator": g, **row, "repeat H1": repeat})
     return out
 
 
@@ -221,6 +227,8 @@ def _split_rows(run: str, g: str, pairs: list[Results], side: str, k: K, headlin
         row: dict[str, Any] = {
             "run": run, "generator": g, "policy": side, "k long": k[0], "k short": k[1],
             "burns": burns, "of": quantity, "interval": round(100 * level, 2),
+            # Disclosed in the deviations log: these cells were seen before the study.
+            "seen before": run == "main" and side == "R0" and k == same(0.5),
         }  # fmt: skip
         parts = dict(zip(("rr", "rt", "tr", "tt"), four, strict=True)) | s._asdict()
         parts |= {
@@ -319,10 +327,13 @@ def summarise(config: Config, root: Path) -> Tables:
             for regime in ("reported", "true"):
                 for name in ("diluted", "robust"):
                     group = f"{name}, {regime}"
-                    regimes.append(where | {"group": group} | {
-                        q: float(np.mean([p.mixed(q, side, k, group=group) for p in pairs]))
-                        for q in ("risk", "fuel", "weight")
-                    })  # fmt: skip
+                    row = where | {"group": group}
+                    for q in ("risk", "fuel", "weight"):
+                        part = t_interval(
+                            np.array([p.mixed(q, side, k, group=group) for p in pairs])
+                        )
+                        row |= {q: part.mean, f"{q} low": part.low, f"{q} high": part.high}
+                    regimes.append(row)
 
     out["rule against MDP"] = [row for run in runs.values() for row in run.rows()]
     out["mixtures before and after the move"] = [r for run in runs.values() for r in run.shares()]
@@ -360,23 +371,38 @@ def summarise(config: Config, root: Path) -> Tables:
     out["fuel at the cap of each MDP version"] = []
     for g, pairs in files.items():
         for name, ks_of in (("k1", (1.0,)), ("h1", config.h1_ks)):
-            both = [p.at_equal_risk(f"{name} mdp", ks_of, config.caps[g]).fuel for p in pairs]
             for v in VERSIONS:
-                own = [p.at_equal_risk(f"{name} {v}", ks_of, config.caps[g]).fuel for p in pairs]
-                i = t_interval(np.array(own) / np.array(both))
                 out["fuel at the cap of each MDP version"].append({
                     "generator": g, "tuned for": "H1" if name == "h1" else "k = 1", "version": v,
-                    "fuel relative to both": i.mean, "low": i.low, "high": i.high,
+                    **fuel_ratio(pairs, f"{name} {v}", f"{name} mdp", ks_of, config.caps[g]),
                 })  # fmt: skip
     out["MDP trained on reached events"] = reached(config, files)
     out["fuel and its most expensive events"] = dear
     out["contributions by regime"] = regimes
-    checks = [r for step in ("grid", "converge") for r in convergence(Store(config, step, root))]
-    out["convergence of the MDP"] = checks
-    last = max(r["round"] for r in checks if r["check"] == "converge")
-    left = [r["fuel saved"] for r in checks if r["check"] == "converge" and r["round"] == last]
+    out["burns decided by a fallback"] = [
+        {"run": run, "generator": g, "policy": side, "mean share": float(np.mean(x)),
+         "largest share": max(x)}
+        for run, g, pairs, sides in (
+            *(("main", g, p, ("h1 mdp", "stress mdp", "k1 mdp", "reached mdp"))
+              for g, p in files.items()),
+            ("fixed radius", first, fixed, ("k1 mdp",)),
+        )
+        for side in sides
+        for x in [[p.get("fallback", side) for p in pairs]]
+    ]  # fmt: skip
+    grids = [Store(config, step, root) for step in ("grid", "converge")]
+    out["training events before the first round"] = [
+        {"check": x.step, "training events": 2**n * config.start_blocks * config.block,
+         "fallback share": worst_fallback(x.read(f"early-{n}"), "early", config.generators)}
+        for x in grids for n in range(3) if x.path(f"early-{n}").exists()
+    ]  # fmt: skip
+    checks = [convergence(x) for x in grids]
+    out["convergence of the MDP"] = [r for rows in checks for r in rows]
+    left = [
+        max(r["fuel saved"] for r in rows if r["round"] == rows[-1]["round"]) for rows in checks
+    ]
     for row in out["rule against MDP"]:
-        row["largest gain left in the MDP grid"] = max(left)
+        row["largest gain left in the MDP grid"] = left[0 if "k = 1" in str(row["run"]) else 1]
     return out
 
 

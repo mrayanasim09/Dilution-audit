@@ -170,5 +170,9 @@ def test_events_needed() -> None:
 def test_judge() -> None:
     gains = {"pc": (0.0, 0.0100001), "cost": (0.0099, 0.0099), "train": (-0.2, 0.0)}
     found = judge(gains, {"pc": 0.5, "cost": 0.11, "train": 0.10})
-    assert found == (("pc",), ("cost",))
+    assert found == (("pc",), ("cost", "train"))  # more training made the fuel rise
     assert judge({"pc": (0.02, -0.5)}, {"pc": 0.0}) == (("pc",), ())
+    # Fuel that rises by 1% has not converged either.
+    assert judge({"pc": (0.0, -0.01), "cost": (0.0, -0.009)}, {"pc": 0.0, "cost": 0.0}) == (
+        (), ("pc",),
+    )  # fmt: skip

@@ -124,7 +124,16 @@ def test_files_keep_every_row_and_refuse_other_settings(tmp_path: Path) -> None:
     other = dataclasses.replace(CONFIG, block=9)
     with pytest.raises(study.Stale, match=r"a\.parquet was made with other settings"):
         Store(other, "cap", tmp_path).finished("a")
-    assert not Store(other, "cap", tmp_path, again=True).finished("a")
+    newer = Store(other, "cap", tmp_path, again=True)
+    assert not newer.finished("a")
+    # The old values stay, because the plan asks to publish them next to the new ones.
+    newer.save("a", [rows[0]])
+    newer.save("a", [rows[0]])
+    assert newer.finished("a")
+    assert store.path("a.old-1").exists()
+    assert store.path("a.old-2").exists()
+    store.path("a.old-1").replace(store.path("a"))
+    assert store.read("a").rows == Results(rows).rows
 
 
 def test_files_refuse_other_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -132,6 +141,27 @@ def test_files_refuse_other_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(study, "source_hash", lambda: "other")
     with pytest.raises(study.Stale):
         Store(CONFIG, "cap", tmp_path).finished("a")
+
+
+def test_files_refuse_other_library_versions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    Store(CONFIG, "cap", tmp_path).save("a", [Row("risk", "R0", 1.0)])
+    monkeypatch.setattr(study, "version", lambda _: "1.0")
+    with pytest.raises(study.Stale, match="library versions"):
+        Store(CONFIG, "cap", tmp_path).finished("a")
+
+
+def test_a_score_survives_its_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    spot = Row("fuel", "x 0", 0.0, (0.5, 1.0), (1.0, 1.0), 2, "all")
+    made = [spot._replace(value=1 / 3)], {spot: np.array([[1 / 3], [2.3]])}
+    monkeypatch.setattr(study, "score_block", lambda: made)
+    study.store_score(tmp_path / "a.npz")
+    monkeypatch.setattr(study, "score_block", lambda: 1 / 0)
+    study.store_score(tmp_path / "a.npz")  # finished, so it is not computed again
+    rows, dear = study.load_score(tmp_path / "a.npz")
+    assert rows == made[0]
+    assert dear[spot].tolist() == made[1][spot].tolist()
 
 
 def test_a_half_written_file_does_not_count(tmp_path: Path) -> None:
@@ -279,7 +309,7 @@ def test_policies_survive_the_file(tuned: dict[str, study.Side], tmp_path: Path)
 
 
 def test_processes_and_restarts_change_nothing(
-    tuned: dict[str, study.Side], tmp_path: Path
+    tuned: dict[str, study.Side], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store = Store(CONFIG, "main", tmp_path)
     work = store.work("x")
@@ -290,7 +320,9 @@ def test_processes_and_restarts_change_nothing(
             study.store_dilution(store.config, AT, role, b, work)
         study.search_setting(store.config, AT, SEARCHES, 2, work, 0, 0)
     before = (work / "set-0-0.npz").stat().st_mtime_ns
-    with Runner(3) as runner:
+    # Memory for one task at a time, so the task gets three threads.
+    with Runner(3, 6e9) as runner:
+        monkeypatch.setattr(runner, "at_once", lambda _: 1)
         again = study.tune(store, runner, job, 2)[AT]
     assert (work / "set-0-0.npz").stat().st_mtime_ns == before
     for name, side in tuned.items():
@@ -306,10 +338,16 @@ def _fails(x: int) -> int:
     return x * x
 
 
+def test_a_task_that_does_not_fit_is_refused() -> None:
+    for workers in (1, 2):
+        with Runner(workers, 1e9) as runner, pytest.raises(ValueError, match=r"needs 2\.0 GB"):
+            runner.run(_fails, [(1,)], need=2e9)
+
+
 def test_runner() -> None:
     with Runner(2) as runner:
         assert runner.run(_fails, [(x,) for x in (3, 4, 5, 6)]) == [9, 16, 25, 36]
         assert runner.run(_fails, []) == []
-        assert runner.run(_fails, [(1,), (3,)], need=1e12) == [1, 9]  # one at a time
+        assert runner.run(_fails, [(1,), (3,)], need=6e9) == [1, 9]  # one at a time
         with pytest.raises(RuntimeError, match="task 2"):
             runner.run(_fails, [(1,), (2,), (3,)])

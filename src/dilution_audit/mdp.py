@@ -112,18 +112,20 @@ def reached(
     weight: FloatArray,
     possible: BoolArray,
     min_count: float = 200.0,
-    passes: int = 2,
+    passes: int = 20,
 ) -> BoolArray:
     """Improve a trained policy with the events that really get to each update.
 
     ``induct`` also learns from events that an earlier update has already burned. Each pass goes
     from the first update to the last and decides every state again, from the events not burned
     before. States that were decided by a fallback, or that now have fewer than ``min_count``
-    events, keep their decision. The cost of the training events can only fall.
+    events, keep their decision. The cost of the training events can only fall. It stops when a pass
+    changes nothing, or after ``passes`` passes.
     """
     policy, weight = policy.copy(), np.asarray(weight, dtype=float)
     size = policy.shape[1]
     for _ in range(passes):
+        before = policy.copy()
         # later[i]: cost of every event if it waits at update i and then follows the policy.
         later = [np.asarray(wait, dtype=float)]
         for i in reversed(range(1, len(states))):
@@ -135,6 +137,8 @@ def reached(
             own = levels(x[None], 1, w, size, min_count)[0] == 0
             policy[i] = np.where(own & (level[i] == 0), gain < 0.0, policy[i])
             free &= ~(policy[i][x] & possible[i])
+        if np.array_equal(policy, before):
+            break
     return policy
 
 

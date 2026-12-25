@@ -143,7 +143,7 @@ def claim(s: Split) -> Literal["burn size", "decision", "no clear difference"]:
 
 class Judged(NamedTuple):
     adopt: tuple[str, ...]
-    unresolved: tuple[str, ...]  #: little gained, but the fallback decides many burns
+    unresolved: tuple[str, ...]  #: not adopted, but the fuel rose or the fallback decides a lot
 
 
 GAIN = 0.01  #: a doubling that saves this much fuel is adopted
@@ -153,7 +153,14 @@ THIN = 0.10  #: a larger share of burns decided by the fallback means too few tr
 def judge(gains: Mapping[str, Sequence[float]], fallback: Mapping[str, float]) -> Judged:
     """One round of a convergence check. ``gains``: fuel saved by each doubling, per generator."""
     adopt = tuple(axis for axis, g in gains.items() if max(g) >= GAIN)
-    return Judged(adopt, tuple(a for a in gains if a not in adopt and fallback[a] > THIN))
+    return Judged(
+        adopt,
+        tuple(
+            a
+            for a, g in gains.items()
+            if a not in adopt and (fallback[a] > THIN or min(g) <= -GAIN)
+        ),
+    )
 
 
 def events_needed(widths: FloatArray, blocks: int, target: float = 0.02) -> int:

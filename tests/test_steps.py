@@ -280,6 +280,24 @@ def test_fuel_of_the_most_expensive_events() -> None:
     assert study.dear_fuel([(0.5, first), (0.5, second)], 2.0) == 0.5 * (9 + 7 + 6 + 5)
 
 
+def test_a_rare_policy_can_hold_the_dearest_events(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A policy used in 1 of 10 events needs 10 times the weight. Pooled over two blocks."""
+    cells = [Row("fuel", f"x {i}", 0.0) for i in (0, 1)]
+    rare = np.stack([np.arange(30.0, 0.0, -1.0), np.ones(30)])
+    often = np.stack([np.full(5, 0.5), np.ones(5)])
+    for b in (0, 1):
+        dear = {cells[0]: often, cells[1]: rare}
+        monkeypatch.setattr(study, "score_block", lambda dear=dear: (cells, dear))
+        study.store_score(tmp_path / f"{b}.npz")
+    files = [tmp_path / f"{b}.npz" for b in (0, 1)]
+    rows = list(study._pooled_rows(files, [Row("share", "x", 0.1)], 2.0))
+    # Weight 2 is filled by the 20 dearest events of the rare policy: 30, 30, 29, 29, ...
+    assert rows[-1].quantity == "dear fuel"
+    assert rows[-1].value == pytest.approx(0.1 * 2 * sum(range(21, 31)) / 200)
+
+
 def test_the_dear_share_again(tiny: Run) -> None:
     fuel, weight = [], []
     for block in (0, 1):
@@ -292,6 +310,28 @@ def test_the_dear_share_again(tiny: Run) -> None:
         left -= min(w, left)
     found = Store(tiny.config, "main", tiny.root).read("toy-B-0")
     assert found.get("dear fuel", "R0") == pytest.approx(total / len(fuel))
+
+    # The same for every mixture, with the weight of each policy times its chance.
+    mixtures = 0
+    for g, pair, name in itertools.product(
+        TINY.generators, (0, 1), ("h1 mdp", "k1 mdp", "k1 rule")
+    ):
+        path = tiny.root / "tiny" / "main" / f"{g}-{pair}-policies.npz"
+        policies, share, *_ = study.load_sides(path)[name]
+        mixtures += 0.0 < share < 1.0
+        pool = []
+        for block in (0, 1):
+            events = study.events_of(tiny.config, At("main", g, pair), "score", block)
+            for p, chance in zip(policies, (1.0 - share, share), strict=True):
+                burned = evaluate(p, events).fuel
+                pool += zip(burned.tolist(), (chance * events.weight).tolist(), strict=True)
+        left, total = 0.01 * 2_000, 0.0
+        for f, w in sorted(pool, reverse=True):
+            total += f * min(w, left)
+            left -= min(w, left)
+        found = Store(tiny.config, "main", tiny.root).read(f"{g}-{pair}")
+        assert found.get("dear fuel", name) == pytest.approx(total / 2_000)
+    assert mixtures > 3
 
 
 def test_cells_of_the_main_run() -> None:
@@ -354,8 +394,21 @@ def test_the_report_has_every_registered_output(tiny: Run) -> None:
     }  # fmt: skip
     for name in ("caps", "risk relative to the cap", "which error adds more risk",
                  "risk after a burn of R0", "MDP trained on reached events",
-                 "fuel and its most expensive events", "contributions by regime"):  # fmt: skip
+                 "fuel and its most expensive events", "contributions by regime",
+                 "burns decided by a fallback", "training events before the first round",
+                 ):  # fmt: skip
         assert t[name]
+    assert {"risk low", "fuel high", "weight low"} <= set(t["contributions by regime"][0])
+    seen = [r for r in t["split of the added risk and fuel"] if r["seen before"]]
+    assert {r["run"] for r in seen} == {"main"}
+    assert {(r["policy"], r["k long"], r["burns"]) for r in seen} == {
+        ("R0", 0.5, 1),
+        ("R0", 0.5, 2),
+    }
+    for r in t["rule against MDP"]:
+        check = "grid" if r["run"].startswith("k = 1") else "converge"
+        gains = [x["fuel saved"] for x in t["convergence of the MDP"] if x["check"] == check]
+        assert r["largest gain left in the MDP grid"] == max(gains)  # one round
     text = (tiny.root / "tiny" / "report.md").read_text(encoding="utf-8")
     assert text.index("## Risk relative to the cap") < text.index("## Rule against MDP")
     figures = {p.name for p in (tiny.root / "tiny" / "figures").iterdir()}
@@ -417,6 +470,53 @@ def test_one_generator_without_q_is_enough(monkeypatch: pytest.MonkeyPatch) -> N
     assert both.verdict() == "not tested"
 
 
+def test_no_ratio_of_fuel_that_is_not_positive() -> None:
+    good, bad = comparison(0.9).files["rule"]["g"], comparison(-0.5).files["rule"]["g"]
+    fine = report.fuel_ratio(good, "rule", "mdp", (1.0,), 1.0)
+    # The rule moves from risks 2 and 0.6 to 1, so fuel 0.9 + 0.1 * 0.4 / 1.4; the MDP stays.
+    assert fine["fuel ratio"] == pytest.approx((0.9 + 0.04 / 1.4) * (1 + 1 / 1.001) / 2)
+    assert fine["pairs without a ratio"] == 0
+    for top, bottom in (("rule", "mdp"), ("mdp", "rule")):
+        found = report.fuel_ratio(bad, top, bottom, (1.0,), 1.0)
+        assert list(found.values()) == [None, None, None, 2]
+
+
+def test_reached_training_repeats_h1_if_it_saves_or_cannot_be_judged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = dataclasses.replace(TINY, caps={"g": 1.0})
+    for ratio, repeat in ((None, True), (0.99, True), (0.995, False)):
+        monkeypatch.setattr(report, "fuel_ratio", lambda *_, x=ratio: {"fuel ratio": x})
+        assert report.reached(config, {"g": []})[0]["repeat H1"] is repeat
+
+
+def test_the_pilot_measures_risk_against_the_cap_or_the_risk(
+    tiny: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Risks 0.1 and 0.3 of the cap: 100% of their mean, but 10% of the cap."""
+    config = dataclasses.replace(tiny.config, blocks=None, caps={"toy-A": 1.0, "toy-B": 1.0})
+    monkeypatch.setattr(cli, "run_pairs", lambda *_: None)
+    fuel = {"h1 rule 0": 1.0, "h1 mdp 0": 1.0, "R0 0": 1.0}
+
+    def results(low: float, high: float) -> study.Results:
+        rows = [Row("met", s, 1.0) for s in ("h1 rule", "h1 mdp")]
+        rows += [Row("share", s, 0.0) for s in ("h1 rule", "h1 mdp", "R0")]
+        for name, f in fuel.items():
+            for k in (0.5, 1.0):
+                risk = high if name.startswith("R0") else low
+                for policy in (name, name[:-1] + "1"):
+                    spot = Row("fuel", policy, f, (k, k), (k, k))
+                    rows += [spot, spot._replace(quantity="risk", value=risk)]
+        return study.Results(rows)
+
+    monkeypatch.setattr(report, "pairs_of", lambda *_: [results(0.1, 20.0), results(0.3, 40.0)])
+    said: list[str] = []
+    cli.pilot(cli.Session(config, tiny.root, Runner(1), say=said.append))
+    for line in said:
+        if "risk" in line:
+            assert line.endswith(": 33.33%" if "R0" in line else ": 10.00%")
+
+
 def test_more_events_also_train_the_mdp() -> None:
     caps = {"toy-A": 1.0, "toy-B": 1.0}
     grids = {"grid_h1": Refined(train=4), "grid_k1": Refined(train=16)}
@@ -448,8 +548,8 @@ def invented(monkeypatch: pytest.MonkeyPatch, thin: list[float], gains: list[dic
         for v, g, side in itertools.product(
             variants, store.config.generators, ("mdp", "time", "dilution")
         ):
-            if name == "early":
-                share = thin[[1, 2, 4].index(int(v))] if (g, side) == ("toy-B", "time") else 0.0
+            if name.startswith("early"):
+                share = thin[int(name[-1])] if (g, side) == ("toy-B", "time") else 0.0
                 fuel = 1.0
             else:
                 share, saved = 0.0, gains[int(name[-1]) - 1].get((v, g), 0.0)
@@ -486,7 +586,7 @@ def test_rounds(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # What the last round adopts is used as well, and nothing is checked after it.
     assert cli.check_grid(session, "grid") == Refined(pc=1, dilution=1, train=4)
     assert [c[:3] for c in calls] == [
-        (n, "grid", (1.0,)) for n in ("early", "round-1", "round-2", "round-3")
+        (n, "grid", (1.0,)) for n in ("early-0", "round-1", "round-2", "round-3")
     ]
     assert calls[2][3]["base"] == Refined(pc=1, train=1)
     assert set(calls[1][3]) == {"base", "pc", "cost", "dilution", "train"}
@@ -559,7 +659,20 @@ def test_reproduce_stops_if_a_decision_differs(tiny: Run, name: str, wrong: Any)
         cli.reproduce(cli.Session(config, tiny.root, Runner(1), say=lambda _: None))
 
 
-def test_guard(tmp_path: Path) -> None:
+@pytest.mark.parametrize("step", ["main", "radius", "explore", "report"])
+def test_later_steps_check_what_was_decided(tiny: Run, step: str) -> None:
+    right = dataclasses.replace(tiny.config, blocks=int(tiny.said["blocks"][0]))
+    caps = {g: 10 * x for g, x in (right.caps or {}).items()}
+    said: list[str] = []
+    session = cli.Session(
+        dataclasses.replace(right, caps=caps), tiny.root, Runner(1), say=said.append
+    )
+    with pytest.raises(cli.Stop, match="caps in the config is not what this run gives"):
+        cli.run(step, session)
+    assert said == []
+
+
+def test_guard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def git(*args: str) -> None:
         subprocess.run(
             ["git", "-c", "user.name=x", "-c", "user.email=x@example.com", *args],
@@ -570,10 +683,16 @@ def test_guard(tmp_path: Path) -> None:
     path.write_bytes(b"a = 1\n")
     config = dataclasses.replace(TINY, generators=("G-A", "G-B"))
     git("init", "-q")
+    code = tmp_path / "src" / "cli.py"
+    code.parent.mkdir()
+    code.write_bytes(b"x = 1\n")
     git("add", ".")
     git("commit", "-qm", "x")
+    with pytest.raises(cli.Stop, match="installed package is not the one"):
+        cli.guard(path, config, "cap")
+    monkeypatch.setattr(cli, "__file__", str(code))
     cli.guard(path, config, "cap")
-    with pytest.raises(cli.Stop, match="not the file in the tag"):
+    with pytest.raises(cli.Stop, match="in the tag"):
         cli.guard(path, config, "main")
     git("tag", "prereg-v1.1")
     cli.guard(path, config, "main")
@@ -586,6 +705,12 @@ def test_guard(tmp_path: Path) -> None:
         with pytest.raises(cli.Stop, match="not the file in the tag"):
             cli.guard(path, config, step)
     cli.guard(path, TINY, "main")  # invented events need no tag
+    path.write_bytes(b"a = 1\n")
+    code.write_bytes(b"x = 2\n")
+    git("commit", "-qam", "z")
+    cli.guard(path, config, "pilot")
+    with pytest.raises(cli.Stop, match="the code in src is not the code in the tag"):
+        cli.guard(path, config, "main")
 
 
 def test_command_line(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -630,7 +755,7 @@ def test_study_config_has_the_registered_values() -> None:
     assert c.inflations == (1.0, 1.41, 2.0, 2.83, 4.0)
     assert c.goals == (10**-5.5, 1e-5, 3e-5, 1e-4)
     assert (c.radius, c.block, c.first_seed) == (0.0056, 200_000, 1_000_000)
-    assert (c.start_blocks, c.cap_blocks, c.check_blocks, c.pilot_blocks) == (4, 20, 4, 1)
+    assert (c.start_blocks, c.cap_blocks, c.check_blocks, c.pilot_blocks) == (16, 20, 20, 5)
     assert (study.R0.cutoff, study.R0.threshold, study.R0.inflation) == (24.0, 1e-4, 1.0)
     assert study.R0.goal == 10**-5.5
     assert study.H1_PARTS == 3
@@ -639,14 +764,25 @@ def test_study_config_has_the_registered_values() -> None:
 class Recorder:
     """Stands in for the runner: notes the events of every task and computes nothing."""
 
+    workers = 1
+
     def __init__(self, seen: set[tuple[Any, ...]]) -> None:
         self.seen = seen
+
+    def at_once(self, need: float) -> int:
+        return 1
 
     def run(self, task: Any, calls: Any, need: float = 0.0) -> list[Any]:
         out = []
         for call in calls:
             c, at, *rest = call
-            if task is study.store_dilution or task is study.score_block:
+            if task is study.store_score:
+                _, c, at, *rest = call
+            if (
+                task is study.store_dilution
+                or task is study.score_block
+                or (task is study.store_score)
+            ):
                 study.events_of(c, at, rest[0], rest[1])
             elif task is study.closed_form:
                 study.events_of(c, at, "score", rest[0])
@@ -667,6 +803,7 @@ def test_events_of_the_real_study(monkeypatch: pytest.MonkeyPatch, tmp_path: Pat
     for name in ("choose", "load_sides"):
         monkeypatch.setattr(study, name, lambda *_: {})
     monkeypatch.setattr(study, "save_sides", lambda *_: None)
+    monkeypatch.setattr(study, "_pooled_rows", lambda *_: [])
     monkeypatch.setattr(study.shutil, "rmtree", lambda _: None)
     monkeypatch.setattr(Store, "save", lambda *_: None)
     both = {"G-A": 1e-6, "G-B": 1e-6}
@@ -709,9 +846,9 @@ def test_events_of_the_real_study(monkeypatch: pytest.MonkeyPatch, tmp_path: Pat
         s = store(step)
         assert made(
             lambda s=s, stage=stage: study.run_searches(s, recorder, "x", stage, variants, (1.0,))
-        ) == want(number, train, 8, pairs=1) | want(number, tune, 4, pairs=1)
-    assert pairs("pilot", "pilot", study.pilot_plans, 1) == (
-        want(2, train, 8) | want(2, tune, 1) | want(2, score, 1)
+        ) == want(number, train, 8, pairs=1) | want(number, tune, 20, pairs=1)
+    assert pairs("pilot", "pilot", study.pilot_plans, 5) == (
+        want(2, train, 8) | want(2, tune, 5) | want(2, score, 5)
     )
     assert pairs("main", "main", study.main_plans, 3) == (
         want(3, train, 8) | want(3, tune, 3) | want(3, score, 3) | want(3, wide, 3, "A", reach=8.0)

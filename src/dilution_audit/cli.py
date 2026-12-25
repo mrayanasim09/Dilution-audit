@@ -16,7 +16,7 @@ from typing import Any
 import numpy as np
 
 from dilution_audit import report, toy
-from dilution_audit.stats import THIN, events_needed, t_interval
+from dilution_audit.stats import THIN, events_needed
 from dilution_audit.study import (
     AXES,
     H1_PARTS,
@@ -87,12 +87,13 @@ def check_grid(s: Session, step: str) -> Refined:
     stage, ks = ("pilot", config.h1_ks) if h1 else ("grid", (1.0,))
     start = Refined(train=config.start_blocks, parts=H1_PARTS if h1 else 1)
     # First enough training events: at most two doublings while the fallback decides a lot.
-    early = {str(2**n): start._replace(train=2**n * config.start_blocks) for n in range(3)}
-    run_searches(store, s.runner, "early", stage, early, ks)
-    thin = {n: report.worst_fallback(store.read("early"), n, config.generators) for n in early}
-    for n, share in thin.items():
-        s.say(f"{step}: {early[n].train} training blocks, fallback decides {share:.1%} of burns")
-    refined = next((early[n] for n in early if thin[n] <= THIN), early["4"])
+    for n in range(3):
+        refined = start._replace(train=2**n * config.start_blocks)
+        run_searches(store, s.runner, f"early-{n}", stage, {"early": refined}, ks)
+        thin = report.worst_fallback(store.read(f"early-{n}"), "early", config.generators)
+        s.say(f"{step}: {refined.train} training blocks, fallback decides {thin:.1%} of burns")
+        if thin <= THIN:
+            break
     for number in range(1, config.rounds + 1):
         axes = [a for a in AXES if h1 or a != "parts"]
         variants: dict[str, Refined] = {"base": refined}
@@ -134,8 +135,9 @@ def pilot(s: Session) -> int:
         for side in ("R0", *(f"h1 {x}" for x in SIDES)):
             for k in c.h1_ks:
                 risk = np.array([p.mixed("risk", side, same(k)) for p in pairs])
-                i = t_interval(risk)
-                error = float(risk.std(ddof=1)) / len(risk) ** 0.5 / i.mean
+                # Against the cap, like the validity check, or against the risk if that is larger.
+                error = float(risk.std(ddof=1)) / len(risk) ** 0.5
+                error /= max(float(risk.mean()), c.caps[g])
                 widths[f"{g}, {side}, k = {k}, relative standard error of risk"] = error
     for name, width in widths.items():
         s.say(f"pilot: {name}: {width:.2%}")
@@ -184,8 +186,8 @@ def write_report(s: Session) -> report.Tables:
     return tables
 
 
-def reproduce(s: Session) -> report.Tables:
-    """Every step from the seeds, then the report. Stops if a decision differs from the config."""
+def check_decided(s: Session) -> None:
+    """Stop if a decision in the config is not what its step gives. Finished files are used."""
 
     def compare(name: str, found: Any) -> None:
         if getattr(s.config, name) != found:
@@ -196,6 +198,11 @@ def reproduce(s: Session) -> report.Tables:
     compare("grid_k1", check_grid(s, "grid"))
     compare("grid_h1", check_grid(s, "converge"))
     compare("blocks", pilot(s))
+
+
+def reproduce(s: Session) -> report.Tables:
+    """Every step from the seeds, then the report. Stops if a decision differs from the config."""
+    check_decided(s)
     main_run(s)
     radius(s)
     explore(s)
@@ -215,7 +222,10 @@ def toml(x: Any) -> str:
 
 
 def guard(path: Path, config: Config, step: str) -> None:
-    """The study runs only from committed code, and after the tag only with the tagged config."""
+    """The study runs only from committed code, and after the tag only with what was tagged.
+
+    After a bug fix, ``TAG`` has to name a new tag, and the deviations log says why.
+    """
     if all(g in toy.SHRINK for g in config.generators):
         return
 
@@ -225,7 +235,12 @@ def guard(path: Path, config: Config, step: str) -> None:
     changed = git("status", "--porcelain", "--untracked-files=no")
     if changed.returncode or changed.stdout.strip():
         raise Stop("commit or undo the changes in tracked files first")
+    top = Path(git("rev-parse", "--show-toplevel").stdout.decode().strip()).resolve()
+    if not Path(__file__).resolve().is_relative_to(top):
+        raise Stop(f"the installed package is not the one in {top}")
     if step in AFTER_TAG:
+        if git("diff", "--quiet", TAG, "--", ":/src").returncode:
+            raise Stop(f"the code in src is not the code in the tag {TAG}")
         tagged = git("show", f"{TAG}:./{path.name}")
         if tagged.returncode or tagged.stdout != path.read_bytes():
             raise Stop(f"{path.name} is not the file in the tag {TAG}")
@@ -243,6 +258,9 @@ def run(step: str, s: Session) -> None:
     elif step == "pilot":
         decided = {"blocks": pilot(s)}
     else:
+        s.store("main")  # stops here if something is not decided yet
+        if step != "reproduce":  # it checks by itself
+            check_decided(dataclasses.replace(s, say=lambda _: None))
         {"main": main_run, "radius": radius, "explore": explore, "report": write_report,
          "reproduce": reproduce}[step](s)  # fmt: skip
     if decided:

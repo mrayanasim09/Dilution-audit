@@ -14,7 +14,13 @@ import os
 import shutil
 import tomllib
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
+from concurrent.futures import (
+    FIRST_COMPLETED,
+    Future,
+    ProcessPoolExecutor,
+    ThreadPoolExecutor,
+    wait,
+)
 from dataclasses import dataclass
 from importlib.metadata import version
 from pathlib import Path
@@ -231,6 +237,8 @@ class Store:
         self.stamp = {
             "settings": hashlib.sha256(text.encode()).hexdigest()[:16],
             "source": source_hash(),
+            # The same seed gives the same events only with the same numpy.
+            **{m: version(m) for m in ("numpy", "scipy")},
         }
 
     def path(self, name: str) -> Path:
@@ -262,10 +270,12 @@ class Store:
             cells = (r.quantity, r.policy, r.group, *r.k, *r.size, r.burns, float(r.value))
             for column, x in zip(columns.values(), cells, strict=True):
                 column.append(x)
-        about = {f"{m} version": version(m) for m in ("numpy", "scipy", "pyarrow")}
         table = pa.table(columns).replace_schema_metadata(
-            {**self.stamp, **about, "commit": _git("rev-parse", "HEAD")}
+            {**self.stamp, "pyarrow": version("pyarrow"), "commit": _git("rev-parse", "HEAD")}
         )
+        if (path := self.path(name)).exists():  # old values are published next to new ones
+            n = next(n for n in itertools.count(1) if not self.path(f"{name}.old-{n}").exists())
+            path.rename(self.path(f"{name}.old-{n}"))
         _replace(self.path(name), lambda new: pq.write_table(table, new))
 
     def read(self, name: str) -> Results:
@@ -276,7 +286,7 @@ class Store:
         found = {k.decode(): v.decode() for k, v in (table.schema.metadata or {}).items()}
         if any(found.get(k) != v for k, v in self.stamp.items()):
             raise Stale(
-                f"{path} was made with other settings or other code. "
+                f"{path} was made with other settings, other code or other library versions. "
                 "Move it away, or compute it again with --again."
             )
         d = table.to_pydict()
@@ -370,7 +380,14 @@ def store_dilution(config: Config, at: At, role: str, block: int, work: Path) ->
 
 
 def search_setting(
-    config: Config, at: At, searches: Sequence[Search], tune_blocks: int, work: Path, i: int, j: int
+    config: Config,
+    at: At,
+    searches: Sequence[Search],
+    tune_blocks: int,
+    work: Path,
+    i: int,
+    j: int,
+    threads: int = 1,
 ) -> None:
     """Score all rules and train all MDPs at inflation number i and burn goal number j."""
     path, inflation, goal = work / f"set-{i}-{j}.npz", config.inflations[i], config.goals[j]
@@ -382,11 +399,17 @@ def search_setting(
         [t] = search.tables(events_of(config, at, role, block), k, inflation, [goal], s)
         return t
 
+    def joined(role: str, ks: Sequence[float | FloatArray]) -> Table:
+        # Tables take most of the time. numpy frees the threads, and the order stays the same.
+        with ThreadPoolExecutor(threads) as pool:
+            blocks = range(len(ks))
+            return join(pool.map(table, [role] * len(ks), blocks, ks), len(ks))
+
     def drawn(ks: tuple[float, ...], block: int) -> mdp.IntArray:
         return draw_k(len(ks), config.block, seed_of(config, at, "train", block))
 
     tune = {
-        k: join((table("tune", b, k) for b in range(tune_blocks)), tune_blocks)
+        k: joined("tune", [k] * tune_blocks)
         for k in sorted({k for one in searches for k in one.ks})
     }
     out: dict[str, Any] = {}
@@ -395,7 +418,7 @@ def search_setting(
         group = [one for one in searches if one.ks == ks]
         blocks = max(one.refined.train for one in group)
         which = np.concatenate([drawn(ks, b) for b in range(blocks)])
-        train = join((table("train", b, np.array(ks)[drawn(ks, b)]) for b in range(blocks)), blocks)
+        train = joined("train", [np.array(ks)[drawn(ks, b)] for b in range(blocks)])
         for one in group:
             n = one.refined.train * config.block
 
@@ -541,7 +564,10 @@ def score_block(
     config: Config, at: At, role: str, block: int, cells: Sequence[Cell], sides_path: Path,
     dear_weight: float,
 ) -> tuple[list[Row], dict[Row, FloatArray]]:  # fmt: skip
-    """All cells on one block of events: contributions per drawn event, and the dearest burns."""
+    """All cells on one block of events: contributions per drawn event, and the dearest burns.
+
+    ``dear_weight``: weight of the most expensive events whose fuel is needed over all blocks.
+    """
     sides = load_sides(sides_path)
     sides["R0"] = Side((R0, R0), 0.0, True, 0.0, 0.0)
     events = events_of(config, at, role, block)
@@ -557,7 +583,10 @@ def score_block(
     for cell in dict.fromkeys(cells):
         weigh = halved if cell.side.startswith("stress") else np.asarray
         weighed = dataclasses.replace(events, weight=weigh(events.weight))
-        for i, p in enumerate(sides[cell.side].policies):
+        side = sides[cell.side]
+        for i, (p, chance) in enumerate(
+            zip(side.policies, (1.0 - side.share, side.share), strict=True)
+        ):
             key = (_key(p), cell.k, cell.size, cell.burns)
             if key not in outcomes:
                 outcomes[key] = evaluate(p, events, cell.k, cell.size, cell.burns)
@@ -567,7 +596,9 @@ def score_block(
             if cell.full:
                 for name, d in (("reported", regimes[cell.k]), ("true", regimes[same(1.0)])):
                     groups[f"diluted, {name}"], groups[f"robust, {name}"] = 1.0 * d, 1.0 * ~d
-                dear[where] = dearest(fuel, weighed.weight, dear_weight)
+                # A policy used with a small chance needs more events to fill the same weight.
+                enough = dear_weight / chance if chance else 0.0
+                dear[where] = dearest(fuel, weighed.weight, enough)
             for group, member in groups.items():
                 spot = where._replace(group=group)
                 rows += [
@@ -578,6 +609,25 @@ def score_block(
     return rows, dear
 
 
+def store_score(path: Path, *call: Any) -> None:
+    """``score_block`` into a file, so that a crash costs one block and not a whole pair."""
+    if not path.exists():
+        rows, dear = score_block(*call)
+        arrays: dict[str, Any] = {f"dear {n}": x for n, x in enumerate(dear.values())}
+        text = json.dumps([rows, list(dear)])
+        _replace(path, lambda new: np.savez(new, rows=text, **arrays))
+
+
+def load_score(path: Path) -> tuple[list[Row], dict[Row, FloatArray]]:
+    def row(x: list[Any]) -> Row:
+        quantity, policy, value, k, size, burns, group = x
+        return Row(quantity, policy, value, (k[0], k[1]), (size[0], size[1]), burns, group)
+
+    with np.load(path) as file:
+        rows, spots = json.loads(str(file["rows"]))
+        return [row(x) for x in rows], {row(x): file[f"dear {n}"] for n, x in enumerate(spots)}
+
+
 def _key(p: Rule | MDP) -> Any:
     if isinstance(p, Rule):
         return p
@@ -586,8 +636,9 @@ def _key(p: Rule | MDP) -> Any:
 
 
 def dearest(fuel: FloatArray, weight: FloatArray, enough: float) -> FloatArray:
-    """(2, n): fuel and weight of the most expensive events, until their weight is ``enough``."""
-    order = np.argsort(-fuel, kind="stable")
+    """(2, n): fuel and weight of the most expensive burns, until their weight is ``enough``."""
+    burned = np.flatnonzero(fuel > 0.0)
+    order = burned[np.argsort(-fuel[burned], kind="stable")]
     order = order[: 1 + int(np.searchsorted(np.cumsum(weight[order]), enough))]
     return np.stack([fuel[order], weight[order]])
 
@@ -651,13 +702,21 @@ class Runner:
         if self.pool is not None:
             self.pool.shutdown(cancel_futures=True)
 
+    def at_once(self, need: float) -> int:
+        return max(1, min(self.workers, int(self.memory / need)))
+
     def run(
         self, task: Callable[..., T], calls: Iterable[tuple[Any, ...]], need: float = 1.2e9
     ) -> list[T]:
         """Results in the order of ``calls``. ``need``: bytes of memory of one task."""
+        if need > self.memory:
+            raise ValueError(
+                f"one task needs {need / 1e9:.1f} GB of memory, and --memory allows "
+                f"{self.memory / 1e9:.1f} GB"
+            )
         if self.pool is None:
             return [task(*call) for call in calls]
-        limit = max(1, min(self.workers, int(self.memory / need)))
+        limit = self.at_once(need)
         todo, out = list(calls), {}
         running: dict[Future[T], int] = {}
         for n, call in enumerate(todo):
@@ -689,10 +748,12 @@ def tune(
     ks = max(len({k for one in s for k in one.ks}) for _, s in jobs.values())
     # Measured on made-up tables, rounded up.
     need = 4e8 + 330.0 * c.block * (max(blocks.values()) + ks * tune_blocks)
+    # Where memory allows only a few tasks at once, each one uses the idle cores.
+    threads = max(1, runner.workers // runner.at_once(need))
     runner.run(
         search_setting,
         [
-            (c, at, s, tune_blocks, work, i, j)
+            (c, at, s, tune_blocks, work, i, j, threads)
             for at, (work, s) in jobs.items()
             for i in range(len(c.inflations))
             for j in range(len(c.goals))
@@ -745,27 +806,31 @@ def run_pairs(
         for at, found in tune(store, runner, jobs, tune_blocks).items():
             save_sides(sides[at], found)
         enough = 0.01 * c.block * score_blocks
-        calls = [
-            (c, at, role, b, cells, sides[at], enough)
+        roles = [
+            (at, role, cells)
             for at in places
             for role, cells in (
                 ("score", plans[at.generator].cells),
                 ("wide", plans[at.generator].wide),
             )
             if cells
-            for b in range(score_blocks)
         ]
-        scored = runner.run(score_block, calls)
+        runner.run(
+            store_score,
+            [
+                (work[at] / f"{role}-{b}.npz", c, at, role, b, cells, sides[at], enough)
+                for at, role, cells in roles
+                for b in range(score_blocks)
+            ],
+        )
         for at in places:
             rows = list(_tuning_rows(load_sides(sides[at])))
-            for role in ("score", "wide"):
-                parts = [
-                    x for call, x in zip(calls, scored, strict=True) if call[1:3] == (at, role)
+            for role in [r for where, r, _ in roles if where == at]:
+                files = [work[at] / f"{role}-{b}.npz" for b in range(score_blocks)]
+                group = "" if role == "score" else "wide "
+                rows += [
+                    r._replace(policy=group + r.policy) for r in _pooled_rows(files, rows, enough)
                 ]
-                if parts:
-                    group = "" if role == "score" else "wide "
-                    found_rows = [*average(parts), *_dear_rows(parts, rows, enough)]
-                    rows += [r._replace(policy=group + r.policy) for r in found_rows]
             if ks := plans[at.generator].formula:
                 form = [(c, at, b, ks) for b in range(score_blocks)]
                 rows += average(runner.run(closed_form, form))
@@ -782,19 +847,30 @@ def _tuning_rows(sides: dict[str, Side]) -> Iterator[Row]:
         yield Row("fallback", name, side.fallback)
 
 
-def _dear_rows(
-    parts: Sequence[tuple[list[Row], dict[Row, FloatArray]]], tuned: Sequence[Row], enough: float
-) -> Iterator[Row]:
-    """Fuel of the most expensive events, per drawn event, for every mixture."""
+def _pooled_rows(files: Sequence[Path], tuned: Sequence[Row], enough: float) -> Iterator[Row]:
+    """Means over all blocks, and the fuel of the most expensive events of every mixture."""
     share = {r.policy: r.value for r in tuned if r.quantity == "share"}
-    events = 100.0 * enough  # see ``enough`` in run_pairs
-    for spot in parts[0][1]:
+
+    def chance(spot: Row) -> float:
+        side, i = spot.policy.rsplit(" ", 1)
+        return share[side] if i == "1" else 1.0 - share[side]
+
+    parts: list[tuple[list[Row], dict[Row, FloatArray]]] = []
+    pool: dict[Row, FloatArray] = {}
+    for path in files:  # one block at a time, because a long run has many
+        rows, dear = load_score(path)
+        parts.append((rows, {}))
+        for spot, x in dear.items():
+            both = np.concatenate([pool[spot], x], axis=1) if spot in pool else x
+            pool[spot] = dearest(both[0], both[1], enough / chance(spot) if chance(spot) else 0.0)
+    yield from average(parts)
+    for spot in pool:
         side, i = spot.policy.rsplit(" ", 1)
         if i == "0":
-            chances = ((spot, 1.0 - share[side]), (spot._replace(policy=f"{side} 1"), share[side]))
-            pooled = [(chance, dear[s]) for s, chance in chances for _, dear in parts]
-            total = dear_fuel(pooled, enough) / events
-            yield spot._replace(quantity="dear fuel", policy=side, value=total)
+            spots = (spot, spot._replace(policy=f"{side} 1"))
+            total = dear_fuel([(chance(x), pool[x]) for x in spots], enough)
+            # ``enough`` is 1% of the number of events.
+            yield spot._replace(quantity="dear fuel", policy=side, value=total / (100.0 * enough))
 
 
 # ---------------------------------------------------------------- the steps of the plan
