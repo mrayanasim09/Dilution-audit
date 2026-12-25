@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import sys
+from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 from typing import Any
 
@@ -423,6 +424,17 @@ def test_the_report_has_every_registered_output(tiny: Run) -> None:
     assert len(figures) == 12
 
 
+def test_only_the_cells_at_half_sigma_were_seen_before(
+    tiny: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pairs = report.pairs_of(Store(tiny.config, "main", tiny.root), "toy-A")
+    found = report.cell_split(pairs, "R0", study.same(0.5))
+    monkeypatch.setattr(report, "cell_split", lambda *_: found)
+    for k, seen in ((0.5, True), (0.71, False)):
+        rows = report._split_rows("main", "toy-A", pairs, "R0", study.same(k), True)
+        assert {r["seen before"] for r in rows} == {seen}
+
+
 def test_claims_need_every_generator_and_a_second_burn() -> None:
     def row(policy: str, g: str, burns: int, claim: str) -> dict[str, Any]:
         return {"run": "main", "generator": g, "policy": policy, "k long": 0.5, "burns": burns,
@@ -711,6 +723,9 @@ def test_guard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(cli.Stop, match="installed package is not the one"):
         cli.guard(path, config, "cap")
     monkeypatch.setattr(cli, "__file__", str(code))
+    with pytest.raises(cli.Stop, match="start this from"):  # result files name the commit here
+        cli.guard(path, config, "cap")
+    monkeypatch.chdir(code.parent)
     cli.guard(path, config, "cap")
     with pytest.raises(cli.Stop, match="in the tag"):
         cli.guard(path, config, "main")
@@ -762,6 +777,34 @@ def test_a_missing_library_stops_the_command_at_once(
 
 
 # ---------------------------------------------------------------- the real study
+
+
+def test_no_git_stops_the_command_at_once(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("PATH", "")
+    assert cli.main(["cap", str(ROOT / "study" / "toy.toml")]) == 1
+    assert "install git" in capsys.readouterr().err
+
+
+def test_one_pair_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    text = (ROOT / "study" / "toy.toml").read_text(encoding="utf-8")
+    path = tmp_path / "toy.toml"
+    path.write_text(text.replace("pairs = 3", "pairs = 1"), encoding="utf-8")
+    assert cli.main(["cap", str(path), "--workers", "1", "--results", str(tmp_path)]) == 1
+    assert "at least 2" in capsys.readouterr().err
+
+
+def test_a_killed_process_gives_advice(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    def killed(*_: Any) -> None:
+        raise BrokenProcessPool("a long technical text")
+
+    monkeypatch.setattr(cli, "run", killed)
+    path = str(ROOT / "study" / "toy.toml")
+    assert cli.main(["cap", path, "--workers", "1", "--results", str(tmp_path)]) == 1
+    assert "smaller --memory" in capsys.readouterr().err
 
 
 def test_study_config_has_the_registered_values() -> None:

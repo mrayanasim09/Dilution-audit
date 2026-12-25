@@ -2,7 +2,7 @@
 
 **Stress-test satellite collision-avoidance decision policies against a wrong tracking covariance.**
 
-> Status: pre-alpha (Pc code, simulator and policies; gates G1–G3 and the simulator gate pass, G4 waits for a hand trace, and [G5 is not met](validation/kuhl_replication.md)). No results yet; early runs that were seen are listed in section 12 and the deviations log of the study design. The study design in [`prereg/HYPOTHESES.md`](prereg/HYPOTHESES.md) was [registered on OSF](https://osf.io/dj3g4) on 2026-12-24, before the full experiment. The binding version is tagged `prereg-v1`. Progress against the validation gates is tracked in [`ROADMAP.md`](ROADMAP.md).
+> Status: pre-alpha (Pc code, simulator and policies; gates G1–G3, G6 and the simulator gate pass, G4 waits for a hand trace, and [G5 is not met](validation/kuhl_replication.md)). No results yet; early runs that were seen are listed in section 12 and the deviations log of the study design. The study design in [`prereg/HYPOTHESES.md`](prereg/HYPOTHESES.md) was [registered on OSF](https://osf.io/dj3g4) on 2026-12-24, before the full experiment. The binding version is tagged `prereg-v1`. Progress against the validation gates is tracked in [`ROADMAP.md`](ROADMAP.md).
 
 ## The question
 

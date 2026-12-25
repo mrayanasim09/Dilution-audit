@@ -6,10 +6,12 @@ import argparse
 import dataclasses
 import importlib
 import os
+import shutil
 import subprocess
 import sys
 import time
 from collections.abc import Callable
+from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 from typing import Any
 
@@ -259,6 +261,8 @@ def guard(path: Path, config: Config, step: str) -> None:
     top = Path(git("rev-parse", "--show-toplevel").stdout.decode().strip()).resolve()
     if not Path(__file__).resolve().is_relative_to(top / "src"):  # .venv lies in the repo too
         raise Stop(f"the installed package is not the one in {top}")
+    if not Path.cwd().resolve().is_relative_to(top):  # result files name the commit found here
+        raise Stop(f"start this from {top}")
     if step in AFTER_TAG:
         if git("diff", "--quiet", TAG, "--", ":/src").returncode:
             raise Stop(f"the code in src is not the code in the tag {TAG}")
@@ -307,12 +311,23 @@ def main(argv: list[str] | None = None) -> int:
     try:
         for name in ("pyarrow", "matplotlib"):  # before hours of work, not after them
             importlib.import_module(name)
+        if not shutil.which("git"):
+            raise Stop("install git first: every result file names the commit of the code")
         config = load(args.config)
+        if config.pairs < 2:
+            raise Stop("pairs must be at least 2, because one pair gives no error bars")
         guard(args.config.resolve(), config, args.step)
         with Runner(args.workers, 1e9 * args.memory) as runner:
             run(args.step, Session(config, args.results, runner, args.again))
     except ImportError as error:
         print(f"dilution-audit: {error}. Install the package with [study].", file=sys.stderr)
+        return 1
+    except BrokenProcessPool:
+        print(
+            "dilution-audit: a process was killed, probably because memory ran out. Finished "
+            "parts are saved. Start the same step again with a smaller --memory.",
+            file=sys.stderr,
+        )
         return 1
     except (Stop, ValueError, OSError) as error:
         print(f"dilution-audit: {error}", file=sys.stderr)
