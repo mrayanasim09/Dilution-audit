@@ -218,7 +218,7 @@ def test_joined_tables_give_the_same_policy() -> None:
     """Blocks are kept as float32. The policy stays the same, and so do its scores."""
     parts = [toy(4_000, (1.0,), seed)[0] for seed in (1, 2, 3)]
     whole = Table(*(np.concatenate(columns, axis=-1) for columns in zip(*parts, strict=True)))
-    small = join(parts)
+    small = join(iter(parts), 3)
     assert {column.dtype for column in small} == {np.dtype("float32")}
     which = np.zeros(12_000, int)
     args = (splits(1, 1), 1e-4, GRID, 1.0, 1e-5, True, HOURS)
@@ -228,9 +228,28 @@ def test_joined_tables_give_the_same_policy() -> None:
         np.testing.assert_allclose([a.fuel[0], a.risk[0]], [b.fuel[0], b.risk[0]], rtol=1e-6)
 
 
+def test_the_finest_grid_of_the_convergence_checks() -> None:
+    """Three rounds of doubling give 228,096 states."""
+    grid = GRID
+    for _ in range(3):
+        grid = grid.doubled("pc").doubled("cost").doubled("dilution")
+    t = toy(5_000, (1.0,), 1)[0]
+    t = t._replace(pc=10 * t.pc, cost=np.where(t.cost > 0.0, t.cost * (1 + t.pc), 0.0))
+    found = search_mdps(
+        t, np.zeros(5_000, int), [t], splits(1, 1), 1e-4, grid, 1.0, 1e-5, True, HOURS
+    )
+    assert found[0].policy.table.shape == (9, 228_096)
+    x = state(grid, t.pc, t.cost, t.s, found[0].policy.cost_edges)
+    assert x.max() > 2**15
+    np.testing.assert_allclose(
+        [found[1].fuel[0], found[1].risk[0]],
+        score(found[1].policy.table, found[1].policy.level, x, t)[:2],
+    )
+
+
 def test_training_uses_little_extra_memory() -> None:
     n = 200_000
-    t = join([toy(n, (1.0,), 1)[0]])
+    t = join(iter([toy(n, (1.0,), 1)[0]]), 1)
     x = state(GRID, t.pc, t.cost, t.s, cost_edges(t, GRID))
     level, fixed = levels(x, 20, t.weight, 27), np.arange(27) >= 15
     weight, possible = np.full(n, 1e3), t.cost > 0.0

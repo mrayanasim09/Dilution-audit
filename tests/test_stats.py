@@ -33,7 +33,7 @@ def test_equal_risk_against_a_dense_search(ks: int) -> None:
         largest = (risk[0] + grid[:, None] * (risk[1] - risk[0])).max(1)
         crossings = grid[:-1][(largest[:-1] - cap) * (largest[1:] - cap) <= 0.0]
         assert out.fuel == pytest.approx(fuel[0] + out.share * (fuel[1] - fuel[0]))
-        if out.at_cap:
+        if not out.missed:
             seen["at cap"] += 1
             seen["two points"] += len(crossings) == 2
             assert np.max(risk[0] + out.share * (risk[1] - risk[0])) == pytest.approx(cap)
@@ -57,7 +57,7 @@ def test_a_single_candidate_is_not_moved() -> None:
     assert found.first != 2
     pair = [found.first, found.second]
     out = equal_risk(fuel[pair], risk[pair], found.share, 1.0)
-    assert (out.share, out.fuel, out.at_cap) == (1.0, 1.0, False)
+    assert (out.share, out.fuel, out.missed) == (1.0, 1.0, False)
     assert equal_risk(fuel[pair], risk[pair], 0.0, 1.0).fuel == fuel[found.first]
     same = equal_risk(np.array([2.0, 2.0]), np.array([[0.9], [0.9]]), 0.3, 1.0)
     assert (same.share, same.fuel) == (0.3, 2.0)

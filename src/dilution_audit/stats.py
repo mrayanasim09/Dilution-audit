@@ -22,7 +22,7 @@ CELLS = 12  #: headline cells that are judged together
 class Moved(NamedTuple):
     share: float
     fuel: float
-    at_cap: bool  #: whether the largest risk equals the cap
+    missed: bool  #: no point of the line has its largest risk at the cap
 
 
 def equal_risk(fuel: FloatArray, risk: FloatArray, share: float, cap: float) -> Moved:
@@ -35,8 +35,7 @@ def equal_risk(fuel: FloatArray, risk: FloatArray, share: float, cap: float) -> 
     """
     step = risk[1] - risk[0]
     if share in (0.0, 1.0) or (fuel[0] == fuel[1] and not step.any()):
-        at = risk[0] + share * step
-        return Moved(share, float(fuel[0] + share * (fuel[1] - fuel[0])), bool(at.max() == cap))
+        return Moved(share, float(fuel[0] + share * (fuel[1] - fuel[0])), False)
 
     def largest(w: FloatArray) -> FloatArray:
         out: FloatArray = (risk[0] + w[:, None] * step).max(axis=1)
@@ -54,7 +53,7 @@ def equal_risk(fuel: FloatArray, risk: FloatArray, share: float, cap: float) -> 
         # The largest of several lines is lowest where two of them cross, or it is flat.
         cross = np.append(cross[np.isfinite(cross)], share)
         best = float(cross[np.argmin(largest(cross))])
-    return Moved(best, float(fuel[0] + best * (fuel[1] - fuel[0])), bool(len(w)))
+    return Moved(best, float(fuel[0] + best * (fuel[1] - fuel[0])), not len(w))
 
 
 class Interval(NamedTuple):

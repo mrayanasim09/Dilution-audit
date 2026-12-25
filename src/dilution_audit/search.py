@@ -6,7 +6,7 @@ The study uses this to tune the static rules and the MDP. To score one policy, u
 from __future__ import annotations
 
 import itertools
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -80,10 +80,16 @@ def tables(
         yield Table(pc, cost, risk, shifted, wait, events.weight)
 
 
-def join(parts: Sequence[Table]) -> Table:
-    """One table for all blocks of events, as float32."""
-    small: Any = [np.concatenate(x, axis=-1, dtype=np.float32) for x in zip(*parts, strict=True)]
-    return Table(*small)
+def join(parts: Iterable[Table], count: int) -> Table:
+    """One table for ``count`` equal blocks of events, as float32. Holds one block extra."""
+    out: Any = []
+    for b, part in enumerate(parts):
+        if not out:
+            out = [np.empty((*x.shape[:-1], count * x.shape[-1]), np.float32) for x in part]
+        n = len(part.wait)
+        for whole, x in zip(out, part, strict=True):
+            whole[..., b * n : (b + 1) * n] = x
+    return Table(*out)
 
 
 def rule_scores(t: Table) -> FloatArray:
@@ -171,12 +177,12 @@ def search_mdps(
     fixed = np.arange(grid.pc_bins) >= 5 * grid.pc_per_decade
 
     def states_of(t: Table) -> IntArray:
-        # One update at a time and as int16, because a study has millions of events.
+        # One update at a time and as int32, because a study has millions of events.
         rows = (
             state(grid, t.pc[i], t.cost[i], t.s[i] if with_dilution else None, edges)
             for i in range(len(t.pc))
         )
-        return np.stack([x.astype(np.int16) for x in rows])
+        return np.stack([x.astype(np.int32) for x in rows])
 
     states, tuning = states_of(train), [states_of(t) for t in tune]
     level = levels(states, repeat, train.weight, grid.pc_bins)
