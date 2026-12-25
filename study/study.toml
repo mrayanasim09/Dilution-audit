@@ -17,3 +17,8 @@ start_blocks = 16
 cap_blocks = 20
 check_blocks = 20
 pilot_blocks = 5
+
+# Decided by the step cap, 2026-12-25 (standard errors 0.06% in G-A and 0.10% in G-B):
+caps = { "G-A" = 9.742e-07, "G-B" = 1.496e-06 }
+stress_caps = { "G-A" = 9.731e-07, "G-B" = 1.494e-06 }
+radius_caps = { "G-A" = 9.658e-07 }
