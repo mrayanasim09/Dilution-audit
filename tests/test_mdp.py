@@ -150,3 +150,8 @@ def test_an_mdp_refuses_other_update_times() -> None:
     np.testing.assert_array_equal(policy.burn(seen), policy.size(seen) != 0.0)
     with pytest.raises(ValueError, match="trained"):
         policy.burn(replace(seen, hours=seen.hours + 1.0))
+
+
+def test_no_dilution_bins_to_double() -> None:
+    with pytest.raises(ValueError, match="no dilution bins"):
+        Grid(dilution_edges=()).doubled("dilution")

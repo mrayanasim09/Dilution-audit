@@ -32,6 +32,8 @@ class Grid:
             return replace(self, pc_per_decade=2 * self.pc_per_decade)
         if axis == "cost":
             return replace(self, cost_bins=2 * self.cost_bins)
+        if not self.dilution_edges:
+            raise ValueError("this grid has no dilution bins to double")
         e = np.array(self.dilution_edges)
         finer = np.sort(np.r_[2.0 * e[0], e, 0.5 * (e[1:] + e[:-1]), 2.0 * e[-1]])
         return replace(self, dilution_edges=tuple(finer.tolist()))

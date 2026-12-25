@@ -141,8 +141,8 @@ def evaluate(
     larger than the ``reach`` of the events: burns for passes that were not simulated would be
     missing.
     """
-    if burns < 1:
-        raise ValueError("burns must be at least 1")
+    if not (burns >= 1 and burns % 1 == 0):
+        raise ValueError("burns must be a whole number, at least 1")
     events.check_reach(np.max(k) * getattr(policy, "inflation", 1.0))
     n, last = len(events.hbr), len(events.hours) - 1
     decide = events.observed(k)

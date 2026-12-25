@@ -291,3 +291,9 @@ def test_bad_policy_output_raises(one_event: Events) -> None:
         policy: Policy = kind(lambda sigma, t: 1.0)
         with pytest.raises(ValueError, match="one bool per event"):
             evaluate(policy, one_event)
+
+
+@pytest.mark.parametrize("burns", [0, 1.5, np.nan, np.inf])
+def test_burns_must_be_a_whole_number(burns: float) -> None:
+    with pytest.raises(ValueError, match="whole number"):
+        evaluate(Rule(24.0, 1e-4), simulate("G-A", 10, seed=1), burns=burns)
