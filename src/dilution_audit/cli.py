@@ -1,0 +1,285 @@
+"""The command line of the study: ``dilution-audit <step> <config.toml>``."""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import importlib
+import os
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from dilution_audit import report, toy
+from dilution_audit.stats import THIN, events_needed, t_interval
+from dilution_audit.study import (
+    AXES,
+    H1_PARTS,
+    SIDES,
+    Config,
+    Refined,
+    Runner,
+    Store,
+    cap_values,
+    explore_plans,
+    load,
+    main_plans,
+    pilot_plans,
+    radius_plans,
+    run_caps,
+    run_pairs,
+    run_searches,
+    same,
+)
+
+TAG = "prereg-v1.1"  #: from the main run on, the config must be the one in this tag
+AFTER_TAG = ("main", "radius", "explore", "report", "reproduce")
+
+
+class Stop(Exception):
+    """The program cannot go on. The message never holds a result."""
+
+
+@dataclasses.dataclass(frozen=True)
+class Session:
+    config: Config
+    root: Path
+    runner: Runner
+    again: bool = False
+    say: Callable[[str], None] = print
+
+    def store(self, step: str) -> Store:
+        return Store(self.config, step, self.root, self.again)
+
+
+# ---------------------------------------------------------------- the steps
+
+
+def cap(s: Session) -> dict[str, Any]:
+    """Risk of the reference rule: the cap of every run. Rounded, so every computer agrees."""
+    store = s.store("cap")
+    run_caps(store, s.runner)
+    out: dict[str, Any] = {}
+    generators = s.config.generators
+    for name, stage, policy, where in (
+        ("caps", "cap", "R0", generators),
+        ("stress_caps", "cap", "stress R0", generators),
+        ("radius_caps", "radius cap", "R0", generators[:1]),
+    ):
+        out[name] = {}
+        for g in where:
+            x = cap_values(store, stage, g, policy)
+            error = x.std(ddof=1) / len(x) ** 0.5 / x.mean()
+            out[name][g] = float(f"{x.mean():.4g}")
+            s.say(f"{name}, {g}: {out[name][g]:.4g}, standard error {error:.2%}")
+    return out
+
+
+def check_grid(s: Session, step: str) -> Refined:
+    """Refine the MDP until a doubling of anything saves less than 1% of its fuel."""
+    store, config = s.store(step), s.config
+    h1 = step == "converge"
+    stage, ks = ("pilot", config.h1_ks) if h1 else ("grid", (1.0,))
+    start = Refined(train=config.start_blocks, parts=H1_PARTS if h1 else 1)
+    # First enough training events: at most two doublings while the fallback decides a lot.
+    early = {str(2**n): start._replace(train=2**n * config.start_blocks) for n in range(3)}
+    run_searches(store, s.runner, "early", stage, early, ks)
+    thin = {n: report.worst_fallback(store.read("early"), n, config.generators) for n in early}
+    for n, share in thin.items():
+        s.say(f"{step}: {early[n].train} training blocks, fallback decides {share:.1%} of burns")
+    refined = next((early[n] for n in early if thin[n] <= THIN), early["4"])
+    for number in range(1, config.rounds + 1):
+        axes = [a for a in AXES if h1 or a != "parts"]
+        variants: dict[str, Refined] = {"base": refined}
+        variants.update((a, refined.doubled(a)) for a in axes)
+        run_searches(store, s.runner, f"round-{number}", stage, variants, ks)
+        rows = [r for r in report.convergence(store) if r["round"] == number]
+        for r in rows:
+            note = "adopted" if r["adopted"] else "not resolved" if r["not resolved"] else ""
+            s.say(
+                f"{step}, round {number}, {r['generator']}, {r['doubled']} doubled: MDP fuel "
+                f"{-r['fuel saved']:+.2%}, fallback {r['fallback share']:.1%} {note}".rstrip()
+            )
+        adopt = [a for a in axes if any(r["adopted"] for r in rows if r["doubled"] == a)]
+        if not adopt:
+            break
+        for axis in adopt:
+            refined = refined.doubled(axis)
+    return refined
+
+
+def pilot(s: Session) -> int:
+    """How many blocks of events the main run needs. Shows precision, never a result."""
+    store, c = s.store("pilot"), s.store("pilot").config
+    assert c.caps
+    run_pairs(store, s.runner, "pilot", pilot_plans(c), c.pilot_blocks, c.pilot_blocks, s.say)
+    files = {g: report.pairs_of(store, g) for g in c.generators}
+    h1 = report.Comparison("pilot", files, files, ("h1 rule", "h1 mdp"), c.h1_ks, c.caps)
+    bad = sum(int(np.sum(~(h1.met("rule", g) & h1.met("mdp", g)))) + h1.without_q(g) for g in files)
+    if bad:
+        raise Stop(
+            f"pilot: in {bad} cases a side missed the cap in tuning or a pair has no Q. "
+            "The main run would end as not tested. This needs a decision in the public log."
+        )
+    widths = {}
+    for g, pairs in files.items():
+        q = h1.q(g)
+        assert q is not None
+        widths[f"{g}, half-width of log Q"] = float(np.log(q.high / q.low)) / 2.0
+        for side in ("R0", *(f"h1 {x}" for x in SIDES)):
+            for k in c.h1_ks:
+                risk = np.array([p.mixed("risk", side, same(k)) for p in pairs])
+                i = t_interval(risk)
+                error = float(risk.std(ddof=1)) / len(risk) ** 0.5 / i.mean
+                widths[f"{g}, {side}, k = {k}, relative standard error of risk"] = error
+    for name, width in widths.items():
+        s.say(f"pilot: {name}: {width:.2%}")
+    return events_needed(np.array(list(widths.values())), c.pilot_blocks, c.target)
+
+
+def main_run(s: Session) -> None:
+    store = s.store("main")
+    c = store.config
+    assert c.blocks
+    run_pairs(store, s.runner, "main", main_plans(c), c.blocks, c.blocks, s.say)
+
+
+def radius(s: Session) -> None:
+    store = s.store("radius")
+    c = store.config
+    assert c.blocks
+    run_pairs(store, s.runner, "radius", radius_plans(c), c.blocks, c.blocks, s.say)
+
+
+def _needs_exploring(s: Session) -> bool:
+    main = s.store("main")
+    files = {g: report.pairs_of(main, g) for g in s.config.generators}
+    return any(r["repeat H1"] for r in report.reached(s.config, files))
+
+
+def explore(s: Session) -> None:
+    """H1 with an MDP trained on reached events. Only if that training saves at least 1%."""
+    if not _needs_exploring(s):
+        s.say("explore: not needed")
+        return
+    store = s.store("explore")
+    c = store.config
+    assert c.blocks
+    run_pairs(store, s.runner, "main", explore_plans(c), c.blocks, c.blocks, s.say)
+
+
+def write_report(s: Session) -> report.Tables:
+    from dilution_audit.figures import draw
+
+    tables = report.summarise(s.config, s.root)
+    folder = s.root / s.config.name
+    (folder / "report.md").write_text(report.render(tables), encoding="utf-8")
+    draw(tables, folder / "figures")
+    s.say(f"report: written to {folder / 'report.md'} and {folder / 'figures'}")
+    return tables
+
+
+def reproduce(s: Session) -> report.Tables:
+    """Every step from the seeds, then the report. Stops if a decision differs from the config."""
+
+    def compare(name: str, found: Any) -> None:
+        if getattr(s.config, name) != found:
+            raise Stop(f"{name} in the config is not what this run gives: {toml(found)}")
+
+    for name, value in cap(s).items():
+        compare(name, value)
+    compare("grid_k1", check_grid(s, "grid"))
+    compare("grid_h1", check_grid(s, "converge"))
+    compare("blocks", pilot(s))
+    main_run(s)
+    radius(s)
+    explore(s)
+    return write_report(s)
+
+
+# ---------------------------------------------------------------- command line
+
+
+def toml(x: Any) -> str:
+    if isinstance(x, Refined):
+        x = x._asdict()
+    if isinstance(x, dict):
+        inside = ", ".join(f'"{k}" = {v!r}' if "-" in k else f"{k} = {v!r}" for k, v in x.items())
+        return "{ " + inside + " }"
+    return repr(x)
+
+
+def guard(path: Path, config: Config, step: str) -> None:
+    """The study runs only from committed code, and after the tag only with the tagged config."""
+    if all(g in toy.SHRINK for g in config.generators):
+        return
+
+    def git(*args: str) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.run(["git", *args], cwd=path.parent, capture_output=True, check=False)
+
+    changed = git("status", "--porcelain", "--untracked-files=no")
+    if changed.returncode or changed.stdout.strip():
+        raise Stop("commit or undo the changes in tracked files first")
+    if step in AFTER_TAG:
+        tagged = git("show", f"{TAG}:./{path.name}")
+        if tagged.returncode or tagged.stdout != path.read_bytes():
+            raise Stop(f"{path.name} is not the file in the tag {TAG}")
+
+
+def run(step: str, s: Session) -> None:
+    """One step. A step that decides something prints the line for the config."""
+    decided: dict[str, Any] = {}
+    if step == "cap":
+        decided = cap(s)
+    elif step == "grid":
+        decided = {"grid_k1": check_grid(s, step)}
+    elif step == "converge":
+        decided = {"grid_h1": check_grid(s, step)}
+    elif step == "pilot":
+        decided = {"blocks": pilot(s)}
+    else:
+        {"main": main_run, "radius": radius, "explore": explore, "report": write_report,
+         "reproduce": reproduce}[step](s)  # fmt: skip
+    if decided:
+        s.say("\nWrite this into the config:")
+        for name, value in decided.items():
+            s.say(f"{name} = {toml(value)}")
+
+
+STEPS = ("cap", "grid", "converge", "pilot", "main", "radius", "explore", "report", "reproduce")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="dilution-audit", description=__doc__)
+    parser.add_argument("step", choices=STEPS)
+    parser.add_argument("config", type=Path)
+    parser.add_argument("--results", type=Path, default=Path("results"))
+    parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 3) - 2))
+    parser.add_argument("--memory", type=float, default=11.0, help="GB that all tasks may use")
+    parser.add_argument("--again", action="store_true", help="compute outdated files again")
+    args = parser.parse_args(argv)
+    start = time.monotonic()
+    try:
+        for name in ("pyarrow", "matplotlib"):  # before hours of work, not after them
+            importlib.import_module(name)
+        config = load(args.config)
+        guard(args.config.resolve(), config, args.step)
+        with Runner(args.workers, 1e9 * args.memory) as runner:
+            run(args.step, Session(config, args.results, runner, args.again))
+    except ImportError as error:
+        print(f"dilution-audit: {error}. Install the package with [study].", file=sys.stderr)
+        return 1
+    except (Stop, ValueError, OSError) as error:
+        print(f"dilution-audit: {error}", file=sys.stderr)
+        return 1
+    print(f"{args.step}: done in {(time.monotonic() - start) / 60.0:.1f} min")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,27 @@
+# Invented events that run every step in a few minutes. Not part of the study: the results mean
+# nothing. "dilution-audit reproduce study/toy.toml" must give the decisions below again.
+name = "toy"
+generators = ["toy-A", "toy-B"]
+pairs = 3
+block = 3_000
+first_seed = 0
+h1_ks = [0.5, 1.0]
+split_ks = [0.5]
+wide_ks = [[2.0, 2.0], [0.5, 1.0]]
+inflations = [1.0, 4.0]
+goals = [1e-5]
+radius = 0.0056
+target = 2.0
+rounds = 1
+start_blocks = 1
+cap_blocks = 2
+check_blocks = 1
+pilot_blocks = 1
+
+# Decided by the steps cap, grid, converge and pilot:
+caps = { "toy-A" = 4.781e-07, "toy-B" = 1.726e-07 }
+stress_caps = { "toy-A" = 4.507e-07, "toy-B" = 1.705e-07 }
+radius_caps = { "toy-A" = 5.418e-07 }
+grid_k1 = { pc = 0, cost = 0, dilution = 0, train = 8, parts = 1 }
+grid_h1 = { pc = 0, cost = 1, dilution = 0, train = 8, parts = 3 }
+blocks = 2

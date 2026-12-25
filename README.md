@@ -93,6 +93,19 @@ Planned, not final:
 report = audit(my_policy, events, k=0.5)
 ```
 
+## Run the experiment
+
+There are no results yet. The code of the experiment is finished, and a small version on invented events runs in a few minutes:
+
+```bash
+git clone https://github.com/mrayanasim09/Dilution-audit
+cd Dilution-audit
+python -m pip install -e ".[study]"
+dilution-audit reproduce study/toy.toml
+```
+
+This writes tables to `results/toy/report.md` and figures to `results/toy/figures`. The numbers mean nothing, because the events are made up. They show that one command repeats every step from its seeds. The registered experiment uses the same command with [`study/study.toml`](study/study.toml), after its open settings are decided and published.
+
 ## How correctness is checked
 
 Results are not produced until every validation gate passes. The gates are:

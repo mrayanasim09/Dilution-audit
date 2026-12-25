@@ -1,0 +1,19 @@
+# The registered experiment: prereg/HYPOTHESES.md (tag prereg-v1). Units: km and events.
+# The settings that the steps cap, grid, converge and pilot decide are added below by hand.
+name = "study"
+generators = ["G-A", "G-B"]
+pairs = 10
+block = 200_000
+first_seed = 1_000_000
+h1_ks = [0.5, 0.71, 1.0]
+split_ks = [0.5, 0.71]
+wide_ks = [[1.41, 1.41], [2.0, 2.0], [0.5, 1.0], [2.0, 1.0], [1.0, 0.5], [1.0, 2.0]] # long, short
+inflations = [1.0, 1.41, 2.0, 2.83, 4.0]
+goals = [3.162277660168379e-06, 1e-5, 3e-5, 1e-4]
+radius = 0.0056
+target = 0.02
+rounds = 3
+start_blocks = 4
+cap_blocks = 20
+check_blocks = 4
+pilot_blocks = 1

@@ -8,7 +8,7 @@ Work proceeds in phases. No phase starts until the gates before it pass, and eve
 | 1 | 2D Pc, maximum Pc, dilution coordinate, Monte Carlo Pc | **G1** NASA CARA test cases · **G2** agreement with independent implementations · **G3** MC vs analytic within 3 SE | ✅ |
 | 2 | Mechanistic scenario generator (observed vs true), miscalibration transforms | Estimate errors have the covariance they claim at every CDM; counted collisions agree with the exact Pc within 3 SE where Pc ≥ 1e-2 | 🟡 Code and gate done, user guide pending |
 | 3 | Baseline family, backward-induction MDP, dilution ablation | **G4** hand-traced toy MDP + closed-form anchor · **G5** Kuhl et al. baseline replication | 🟡 Code done. G4 waits for the hand trace, G5 is not met yet |
-| 4 | Pilot, test of H1, split between decision and burn-size error | **G6** one command regenerates every figure; results frozen | ⬜ |
+| 4 | Pilot, test of H1, split between decision and burn-size error | **G6** one command regenerates every figure; results frozen | 🟡 Code done, tried on invented events only. No step has run on study events |
 | 5 | Validation report, documentation, v0.1.0 release with DOI | Independent reproduction by a third party | ⬜ |
 
 ## Gate checklist

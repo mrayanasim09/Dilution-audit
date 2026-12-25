@@ -24,7 +24,7 @@ papers/
 private/
 
 # Large sweep outputs (published results are attached to releases / Zenodo)
-results/raw/
+results/
 
 # Downloaded datasets (ESA Kelvins)
 /data/

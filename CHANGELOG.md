@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `dilution-audit`, a command that runs the registered experiment step by step from `study/study.toml`, and `dilution-audit reproduce`, which gives every number and figure again. Every result file records the settings and the code that made it. `study/toy.toml` is a small version on invented events, and CI runs it. Needs the new extra `[study]` (pyarrow and matplotlib).
+- `stats`: fuel at equal risk, intervals, the verdict of H1 and the split of the added risk.
 - `Rule`, `evaluate`, `Policy` and `Outcome`: static rules with exact burn sizes, and an evaluator for any policy that separates the decision from the burn size and allows a second burn.
 - `Events.reach`: `evaluate` raises if a policy inflates sigma more than the simulated region covers.
 - The Pc functions for many events work in parts, so memory no longer grows by 5 kB per event.
