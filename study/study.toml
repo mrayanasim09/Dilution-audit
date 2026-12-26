@@ -22,3 +22,7 @@ pilot_blocks = 5
 caps = { "G-A" = 9.742e-07, "G-B" = 1.496e-06 }
 stress_caps = { "G-A" = 9.731e-07, "G-B" = 1.494e-06 }
 radius_caps = { "G-A" = 9.658e-07 }
+
+# Decided by the step grid, 2026-12-26. No doubling saved 1% or more in round 3. The largest gain left is
+# 0.85% (training events, G-A). Doubling the other three axes is "not resolved" (fallback share above 10%).
+grid_k1 = { pc = 1, cost = 2, dilution = 0, train = 16, parts = 1 }
