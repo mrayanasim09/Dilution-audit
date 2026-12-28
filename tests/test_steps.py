@@ -933,8 +933,10 @@ def test_guard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         cli.guard(path, config, "main")
     git("tag", "prereg-v1.1")
     cli.guard(path, config, "main")
-    git("config", "core.autocrlf", "true")  # as Git for Windows checks files out
-    path.write_bytes(b"a = 1\r\n")
+    git("config", "core.autocrlf", "true")  # the usual setting of Git for Windows
+    path.unlink()
+    git("checkout", "--", path.name)
+    assert path.read_bytes() == b"a = 1\r\n"
     cli.guard(path, config, "main")
     git("config", "core.autocrlf", "false")
     path.write_bytes(b"a = 2\n")
