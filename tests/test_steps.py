@@ -78,9 +78,14 @@ class Plain:
         self.run, self.step, self.stage = run, step, stage
 
     def score(
-        self, g: str, pair: int, side: str, k: Any, size: Any = None, burns: int = 1
-    ) -> tuple[np.ndarray, np.ndarray, float]:
-        """Fuel and risk of the two mixed policies, and the chance of the second."""
+        self, g: str, pair: int, side: str, k: Any, size: Any = None, burns: int = 1,
+        group: Any = None,
+    ) -> tuple[np.ndarray, np.ndarray, float]:  # fmt: skip
+        """Fuel and risk of the two mixed policies, and the chance of the second.
+
+        ``group`` picks events: only they count, but the mean is still over all of them.
+        """
+        role, side = ("wide", side[5:]) if side.startswith("wide ") else ("score", side)
         config = dataclasses.replace(self.run.config)
         if side == "R0":
             policies, share = (study.R0, study.R0), 0.0
@@ -89,8 +94,8 @@ class Plain:
             policies, share, *_ = study.load_sides(path)[side]
         fuel, risk = np.zeros(2), np.zeros(2)
         for block in range(2):
-            events = study.events_of(config, At(self.stage, g, pair), "score", block)
-            w = events.weight.copy()
+            events = study.events_of(config, At(self.stage, g, pair), role, block)
+            w = events.weight * (1.0 if group is None else group(events))
             if side.startswith("stress"):
                 w[w >= 2.0] /= 2.0
             for i, p in enumerate(policies):
@@ -114,6 +119,11 @@ class Plain:
             elif np.any(risk[:, 0] != risk[:, 1]):
                 share = line[largest.argmin()]
         return (1 - share) * fuel[0] + share * fuel[1], before
+
+    def both(self, g: str, side: str, k: Any, *more: Any, **most: Any) -> np.ndarray:
+        """(fuel or risk, pairs) of the mixture."""
+        runs = [self.score(g, pair, side, k, *more, **most) for pair in (0, 1)]
+        return np.array([[(1 - s) * x[0] + s * x[1] for x in (f, r)] for f, r, s in runs]).T
 
     @staticmethod
     def interval(x: Any, t: float) -> tuple[float, float, float]:
@@ -202,6 +212,133 @@ def test_split_again(tiny: Run, side: str, burns: int) -> None:
             assert got == pytest.approx(want, rel=1e-6, abs=1e-9 * abs(rr).max()), name
         sizing = (rr - rt + tr - tt).mean() / 2
         assert row["sizing share"] == pytest.approx(sizing / (rr - tt).mean())
+
+
+def one_row(rows: list[dict[str, Any]], **want: Any) -> dict[str, Any]:
+    [row] = [r for r in rows if all(r[name] == x for name, x in want.items())]
+    return row
+
+
+HALF, ONE = (0.5, 0.5), (1.0, 1.0)
+
+
+@pytest.mark.parametrize(
+    ("run", "side", "k", "caps"),
+    [
+        ("main", "h1 mdp", HALF, "caps"),
+        ("main", "stress rule", HALF, "stress_caps"),
+        ("main", "R0", HALF, "caps"),
+        ("main", "wide k1 rule", (0.5, 1.0), "caps"),
+        ("fixed radius", "k1 rule", HALF, "radius_caps"),
+    ],
+)
+def test_risk_and_fuel_tables_again(tiny: Run, run: str, side: str, k: Any, caps: str) -> None:
+    plain = Plain(tiny, "radius", "radius") if run == "fixed radius" else Plain(tiny)
+    for g, cap in getattr(tiny.config, caps).items():
+        if side.startswith("wide") and g != "toy-A":
+            continue
+        fuel, risk = plain.both(g, side, k)
+        where = {"run": run, "generator": g, "policy": side, "k long": k[0], "k short": k[1]}
+        row = one_row(tiny.tables["risk relative to the cap"], **where)
+        want = plain.interval(risk / cap, plain.T)
+        assert (row["risk / cap"], row["low"], row["high"]) == pytest.approx(want)
+        upper = plain.interval(risk / cap, plain.T_ONE_SIDED)[2]
+        assert row["one-sided upper bound"] == pytest.approx(upper)
+        row = one_row(tiny.tables["fuel and its most expensive events"], **where)
+        want = plain.interval(fuel * 1e5, plain.T)  # km/s to cm/s
+        assert (row["fuel, cm/s"], row["low"], row["high"]) == pytest.approx(want)
+
+
+@pytest.mark.parametrize("regime", ["reported", "true"])
+def test_regimes_again(tiny: Run, regime: str) -> None:
+    def diluted(events: Any) -> np.ndarray:
+        cov = events.true_cov[:, 0] * (0.25 if regime == "reported" else 1.0)
+        return study.dilution_coordinate_many(events.estimate[:, 0], cov, events.hbr) > 0
+
+    plain = Plain(tiny)
+    for name, group in (("diluted", diluted), ("robust", lambda e: ~diluted(e))):
+        fuel, risk = plain.both("toy-B", "k1 mdp", HALF, group=group)
+        row = one_row(
+            tiny.tables["contributions by regime"], run="main", generator="toy-B",
+            policy="k1 mdp", group=f"{name}, {regime}", **{"k long": 0.5},
+        )  # fmt: skip
+        weight = []
+        for pair in (0, 1):
+            blocks = [
+                study.events_of(tiny.config, At("main", "toy-B", pair), "score", b) for b in (0, 1)
+            ]
+            weight.append(np.mean([(e.weight * group(e)).mean() for e in blocks]))
+        for q, x in (("fuel", fuel), ("risk", risk), ("weight", weight)):
+            got = (row[q], row[f"{q} low"], row[f"{q} high"])
+            assert got == pytest.approx(plain.interval(x, plain.T), rel=1e-6, abs=1e-15)
+
+
+@pytest.mark.parametrize(
+    ("run", "side", "k"),
+    [("main", "wide k1 mdp", (0.5, 1.0)), ("main", "wide R0", (2.0, 2.0)),
+     ("fixed radius", "k1 mdp", HALF)],
+)  # fmt: skip
+def test_descriptive_splits_again(tiny: Run, run: str, side: str, k: Any) -> None:
+    plain = Plain(tiny, "radius", "radius") if run == "fixed radius" else Plain(tiny)
+    rr, rt, tr, tt = (
+        plain.both("toy-A", side, d, b) for d, b in ((k, k), (k, ONE), (ONE, k), (ONE, ONE))
+    )
+    for n, of in enumerate(("fuel", "risk")):
+        row = one_row(
+            tiny.tables["split of the added risk and fuel"], run=run, policy=side, of=of,
+            **{"k long": k[0], "k short": k[1]},
+        )  # fmt: skip
+        for name, x in (("rr", rr), ("tt", tt), ("decision_first", rt - tt),
+                        ("sizing_first", tr - tt), ("sizing_second", rr - rt)):  # fmt: skip
+            got = (row[name], row[f"{name} low"], row[f"{name} high"])
+            want = plain.interval(x[n], plain.T)
+            assert got == pytest.approx(want, rel=1e-6, abs=1e-9 * abs(rr[n]).max()), name
+
+
+def test_risk_after_a_burn_again(tiny: Run) -> None:
+    goal, k = study.R0.goal, 0.5
+    for g in TINY.generators:
+        measured, formula = [], []
+        for pair in (0, 1):
+            left, form, burned = 0.0, 0.0, 0.0
+            for block in (0, 1):
+                e = study.events_of(tiny.config, At("main", g, pair), "score", block)
+                out, waiting = evaluate(study.R0, e, k), np.ones(len(e.hbr), bool)
+                left += (e.weight * out.risk)[out.fuel > 0].sum()
+                burned += e.weight[out.fuel > 0].sum()
+                for i in np.flatnonzero(e.hours <= 24):
+                    pc = study.pc_circle_many(e.estimate[:, i], k**2 * e.true_cov[:, i], e.hbr)
+                    now = waiting & (pc >= 1e-4)
+                    waiting &= ~now
+                    peak = e.hbr[now] ** 2 / (2 * np.linalg.det(e.true_cov[now, i]) ** 0.5)
+                    form += (e.weight[now] * peak * (goal * k**2 / peak) ** k**2).sum()
+            measured.append(left / burned)
+            formula.append(form / burned)
+        row = one_row(tiny.tables["risk after a burn of R0"], generator=g, k=k)
+        want = Plain.interval(measured, Plain.T)
+        assert (row["measured"], row["low"], row["high"]) == pytest.approx(want)
+        assert row["closed form"] == pytest.approx(np.mean(formula))
+
+
+@pytest.mark.parametrize(("name", "ks"), [("k1", (1.0,)), ("h1", (0.5, 1.0))])
+def test_mdp_versions_again(tiny: Run, name: str, ks: tuple[float, ...]) -> None:
+    plain, g, told = Plain(tiny), "toy-A", False  # in toy-B every ratio is 1
+    for version in ("time", "dilution"):
+        row = one_row(
+            tiny.tables["fuel at the cap of each MDP version"], generator=g, version=version,
+            **{"tuned for": "H1" if name == "h1" else "k = 1"},
+        )  # fmt: skip
+        a, b = (
+            np.array([plain.fuel_at_cap(g, p, f"{name} {v}", ks, tiny.config.caps[g])[0]
+                      for p in (0, 1)])
+            for v in (version, "mdp")
+        )  # fmt: skip
+        if min(*a, *b) <= 0.0:
+            assert row["fuel ratio"] is None
+            continue
+        assert row["fuel ratio"] == pytest.approx((a / b).mean(), rel=2e-3)
+        told |= abs(row["fuel ratio"] - 1.0) > 4e-3
+    assert told  # a ratio of 1 would also be right the wrong way round
 
 
 def test_a_case_with_a_known_answer(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -509,6 +646,13 @@ def test_a_pair_without_q_makes_h1_not_tested() -> None:
     assert not comparison(0.9, met=0.0).valid("rule", "g")
 
 
+def test_a_side_without_fuel_leaves_q_empty() -> None:
+    [row] = comparison(-1.0).rows()  # the rule is an even mixture of fuel 1 and -1
+    assert (row["Q"], row["Q without the move"]) == (None, None)
+    [row] = comparison(0.9).rows()
+    assert row["Q without the move"] == pytest.approx(0.95 / 1.001**0.5)
+
+
 def test_one_generator_without_q_is_enough(monkeypatch: pytest.MonkeyPatch) -> None:
     fine, bad = comparison(0.9), comparison(-0.5)
     files = {"a": fine.files["rule"]["g"], "b": bad.files["rule"]["g"]}
@@ -672,6 +816,20 @@ def test_the_pilot_stops_without_a_value(tiny: Run, monkeypatch: pytest.MonkeyPa
     assert not re.search(r"\d\.\d|e-\d", str(error.value))
 
 
+def test_a_logged_decision_lets_a_stopped_pilot_pass(
+    tiny: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(report.Comparison, "without_q", lambda *_: 1)
+    config = dataclasses.replace(tiny.config, blocks=7)
+    session = cli.Session(config, tiny.root, cli.NothingToRun(), say=lambda _: None)
+    with pytest.raises(cli.Stop, match="public log"):
+        cli.check_decided(session)
+    noted = dataclasses.replace(config, blocks_note="the pilot stopped, logged on 1 January")
+    said: list[str] = []
+    cli.check_decided(dataclasses.replace(session, config=noted, say=said.append))
+    assert "pilot: in 2 cases" in said[-1]
+
+
 # ---------------------------------------------------------------- restarts and refusals
 
 
@@ -775,6 +933,10 @@ def test_guard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         cli.guard(path, config, "main")
     git("tag", "prereg-v1.1")
     cli.guard(path, config, "main")
+    git("config", "core.autocrlf", "true")  # as Git for Windows checks files out
+    path.write_bytes(b"a = 1\r\n")
+    cli.guard(path, config, "main")
+    git("config", "core.autocrlf", "false")
     path.write_bytes(b"a = 2\n")
     with pytest.raises(cli.Stop, match="commit or undo"):
         cli.guard(path, config, "cap")

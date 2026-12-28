@@ -109,7 +109,7 @@ class Comparison:
         rule, mdp = (np.array([m.fuel for m in self.moved[s, g]]) for s in SIDES)
         return ratio_interval(rule, mdp)
 
-    def q_unmoved(self, g: str) -> Interval:
+    def q_unmoved(self, g: str) -> Interval | None:
         rule, mdp = (
             np.array([
                 np.mean([p.mixed("fuel", self.sides[s], same(k)) for k in self.ks])
@@ -117,7 +117,7 @@ class Comparison:
             ])
             for s in SIDES
         )  # fmt: skip
-        return ratio_interval(rule, mdp)
+        return ratio_interval(rule, mdp) if min(*rule, *mdp) > 0.0 else None
 
     def valid(self, side: str, g: str) -> bool:
         return valid(self.risk(side, g), self.met(side, g), self.caps[g])
@@ -139,7 +139,8 @@ class Comparison:
                 else dict.fromkeys(("Q", "low", "high"), None)
             )
             row["half-width of log Q"] = None if q is None else float(np.log(q.high / q.low)) / 2
-            row["Q without the move"] = self.q_unmoved(g).mean
+            unmoved = self.q_unmoved(g)
+            row["Q without the move"] = unmoved and unmoved.mean
             for s in SIDES:
                 row[f"{s} valid"] = self.valid(s, g)
                 row[f"{s}: cap not met in tuning"] = int(np.sum(~self.met(s, g)))

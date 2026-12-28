@@ -126,9 +126,13 @@ def pilot(s: Session) -> int:
     h1 = report.Comparison("pilot", files, files, ("h1 rule", "h1 mdp"), c.h1_ks, c.caps)
     bad = sum(int(np.sum(~(h1.met("rule", g) & h1.met("mdp", g)))) + h1.without_q(g) for g in files)
     if bad:
+        stop = f"pilot: in {bad} cases a side missed the cap in tuning or a pair has no Q. "
+        if s.config.blocks and s.config.blocks_note:  # the decision that the message asks for
+            s.say(f"{stop}Going on as decided: {s.config.blocks_note}")
+            return s.config.blocks
         raise Stop(
-            f"pilot: in {bad} cases a side missed the cap in tuning or a pair has no Q. "
-            "The main run would end as not tested. This needs a decision in the public log."
+            f"{stop}The main run would end as not tested. This needs a decision in the public "
+            "log, and then blocks and blocks_note in the config."
         )
     widths = {}
     for g, pairs in files.items():
@@ -273,7 +277,8 @@ def guard(path: Path, config: Config, step: str) -> None:
         if git("diff", "--quiet", TAG, "--", ":/src").returncode:
             raise Stop(f"the code in src is not the code in the tag {TAG}")
         tagged = git("show", f"{TAG}:./{path.name}")
-        if tagged.returncode or tagged.stdout != path.read_bytes():
+        now, then = (x.replace(b"\r\n", b"\n") for x in (path.read_bytes(), tagged.stdout))
+        if tagged.returncode or now != then:
             raise Stop(f"{path.name} is not the file in the tag {TAG}")
 
 
