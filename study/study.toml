@@ -26,3 +26,8 @@ radius_caps = { "G-A" = 9.658e-07 }
 # Decided by the step grid, 2026-12-26. No doubling saved 1% or more in round 3. The largest gain left is
 # 0.85% (training events, G-A). Doubling the other three axes is "not resolved" (fallback share above 10%).
 grid_k1 = { pc = 1, cost = 2, dilution = 0, train = 16, parts = 1 }
+
+# Decided by the step converge, 2026-12-29. No doubling saved 1% or more in round 2, so there was no round 3.
+# The largest gain left is 0.65% (training events, G-B). Doubling the other four axes is "not resolved": this
+# grid starts with a fallback share of 18%, above 10%, and doubling the cost bins raised fuel by 1.04% in G-A.
+grid_h1 = { pc = 1, cost = 1, dilution = 1, train = 16, parts = 3 }
