@@ -130,13 +130,18 @@ def split(rr: FloatArray, rt: FloatArray, tr: FloatArray, tt: FloatArray) -> Spl
 
 
 def claim(s: Split) -> Literal["burn size", "decision", "no clear difference"]:
-    """Which error adds more risk in one headline cell. Both orders must agree."""
-    level = 1.0 - 0.05 / CELLS
-    first = t_interval(s.sizing_second - s.decision_first, level)
-    second = t_interval(s.sizing_first - s.decision_second, level)
-    if min(first.low, second.low) > 0.0:
+    """Which error adds more risk in one headline cell. Both orders must agree.
+
+    The named part must also be above zero itself: an error that lowers the risk adds none.
+    """
+
+    def clear(*parts: FloatArray) -> bool:
+        return all(t_interval(x, 1.0 - 0.05 / CELLS).low > 0.0 for x in parts)
+
+    first, second = s.sizing_second - s.decision_first, s.sizing_first - s.decision_second
+    if clear(first, second, s.sizing_second, s.sizing_first):
         return "burn size"
-    if max(first.high, second.high) < 0.0:
+    if clear(-first, -second, s.decision_first, s.decision_second):
         return "decision"
     return "no clear difference"
 

@@ -923,7 +923,11 @@ def test_guard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     for any_config in (config, TINY):  # result files name the commit of the current folder
         with pytest.raises(cli.Stop, match="start this from"):
             cli.guard(path, any_config, "cap")
-    monkeypatch.chdir(code.parent)
+    monkeypatch.chdir(code.parent)  # a subfolder would get a results folder of its own
+    for any_config in (config, TINY):
+        with pytest.raises(cli.Stop, match="start this from"):
+            cli.guard(path, any_config, "cap")
+    monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(cli, "__file__", str(copy))
     with pytest.raises(cli.Stop, match="installed package is not the one"):
         cli.guard(path, config, "cap")

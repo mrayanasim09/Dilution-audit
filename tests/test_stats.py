@@ -154,6 +154,20 @@ def test_claims_need_both_orders() -> None:
     assert claim(half) == "no clear difference"
 
 
+def test_an_error_that_lowers_the_risk_is_never_blamed() -> None:
+    noise = np.linspace(-0.01, 0.01, 10)
+    tt = np.full(10, 10.0)
+    # Both errors lower the risk, one of them less than the other.
+    assert claim(split(5.0 + noise, 9.0 + noise, 6.0 + noise, tt)) == "no clear difference"
+    assert claim(split(5.0 + noise, 6.0 + noise, 9.0 + noise, tt)) == "no clear difference"
+    # One error lowers the risk and the other raises it: the second one is still named.
+    assert claim(split(15.0 + noise, 9.0 + noise, 16.0 + noise, tt)) == "burn size"
+    assert claim(split(15.0 + noise, 16.0 + noise, 9.0 + noise, tt)) == "decision"
+    # The larger part is not clearly above zero.
+    unsure = np.linspace(-1.0, 1.0, 10)
+    assert claim(split(8.0 + unsure, 8.0 + noise, 10.0 + unsure, tt)) == "no clear difference"
+
+
 # ---------------------------------------------------------------- events for the main run
 
 

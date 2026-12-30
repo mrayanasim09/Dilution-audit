@@ -262,7 +262,8 @@ def guard(path: Path, config: Config, step: str) -> None:
         git("rev-parse", "--show-toplevel", folder=f).stdout.decode().strip()
         for f in (Path.cwd(), Path(__file__).parent)
     )
-    if here != home:
+    # The results folder is also relative to it, so a subfolder would start from zero.
+    if here != home or (home and not Path.cwd().samefile(home)):
         raise Stop(f"start this from {home or 'a folder that is in no git repository'}")
     if all(g in toy.SHRINK for g in config.generators):
         return
