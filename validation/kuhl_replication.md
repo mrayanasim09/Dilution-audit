@@ -69,4 +69,4 @@ So the inputs we varied do not explain the gap at 8 h. Something else differs be
 
 - The rule code itself agrees with a separate loop written from Algorithm 4, for every encounter and all nine cutoffs (`tests/test_policy.py`).
 - The study uses its own generators, not this one.
-- The registered plan needs G5 before the full experiment. What stands in for it is recorded in the [deviations log](../prereg/HYPOTHESES.md#deviations-log) of the plan (2026-12-25, the entries on G5 and on tests 1 and 2).
+- The registered plan needs G5 before the full experiment. What stands in for it is recorded in the [deviations log](../prereg/HYPOTHESES.md#deviations-log) of the plan (the entries of 2026-12-25 and 2026-12-30 on G5 and on tests 1 to 4).
