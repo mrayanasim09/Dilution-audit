@@ -557,6 +557,11 @@ def test_the_report_has_every_registered_output(tiny: Run) -> None:
         check = "grid" if r["run"].startswith("k = 1") else "converge"
         gains = [x["fuel saved"] for x in t["convergence of the MDP"] if x["check"] == check]
         assert r["largest gain left in the MDP grid"] == max(gains)  # one round
+        found = Store(tiny.config, check, tiny.root).read("round-1")
+        shares = [x for (q, side, *_), x in found.rows.items()
+                  if q == "fallback" and side in ("base time", "base dilution")]  # fmt: skip
+        assert len(shares) == 2 * len(tiny.config.generators)
+        assert r["fallback share of the MDP grid"] == max(shares)
     text = (tiny.root / "tiny" / "report.md").read_text(encoding="utf-8")
     assert text.index("## Risk relative to the cap") < text.index("## Rule against MDP")
     figures = {p.name for p in (tiny.root / "tiny" / "figures").iterdir()}

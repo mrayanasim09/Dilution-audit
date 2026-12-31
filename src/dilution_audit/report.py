@@ -52,10 +52,12 @@ def convergence(store: Store, rounds: int | None = None) -> list[dict[str, Any]]
         gains = {a: [1.0 - fuel(a, g) / fuel("base", g) for g in generators] for a in axes}
         thin = {a: worst_fallback(found, a, generators) for a in axes}
         judged = judge(gains, thin)
+        before = worst_fallback(found, "base", generators)
         out += [
             {
                 "check": store.step, "round": number, "doubled": a, "generator": g,
                 "fuel saved": gains[a][i], "fallback share": thin[a],
+                "fallback share before": before,
                 "adopted": a in judged.adopt, "not resolved": a in judged.unresolved,
             }
             for a in axes
@@ -423,7 +425,9 @@ def summarise(config: Config, root: Path) -> Tables:
         max(r["fuel saved"] for r in rows if r["round"] == rows[-1]["round"]) for rows in checks
     ]
     for row in out["rule against MDP"]:
-        row["largest gain left in the MDP grid"] = left[0 if "k = 1" in str(row["run"]) else 1]
+        n = 0 if "k = 1" in str(row["run"]) else 1
+        row["largest gain left in the MDP grid"] = left[n]
+        row["fallback share of the MDP grid"] = checks[n][-1]["fallback share before"]
     return out
 
 
