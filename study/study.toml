@@ -31,3 +31,8 @@ grid_k1 = { pc = 1, cost = 2, dilution = 0, train = 16, parts = 1 }
 # The largest gain left is 0.65% (training events, G-B). Doubling the other four axes is "not resolved": this
 # grid starts with a fallback share of 18%, above 10%, and doubling the cost bins raised fuel by 1.04% in G-A.
 grid_h1 = { pc = 1, cost = 1, dilution = 1, train = 16, parts = 3 }
+
+# Decided by the step pilot, 2026-12-31. N = 6 blocks = 1.2 million tuning and 1.2 million evaluation events per
+# seed pair. The widest pilot result (half-width of log Q in G-A, 1.31%) asks for 4.3 blocks after the doubling,
+# and N always has to be larger than the 5 blocks of the pilot.
+blocks = 6
